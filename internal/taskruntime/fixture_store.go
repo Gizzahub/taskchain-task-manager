@@ -112,6 +112,17 @@ func (s stateStore) fsStat(path string) (os.FileInfo, error) {
 	return s.fixtureRoot.Stat(name)
 }
 
+func (s stateStore) fsLstat(path string) (os.FileInfo, error) {
+	if s.fixtureRoot == nil {
+		return os.Lstat(path)
+	}
+	name, err := s.fixtureName(path)
+	if err != nil {
+		return nil, err
+	}
+	return s.fixtureRoot.Lstat(name)
+}
+
 func (s stateStore) fsSyncDir() error {
 	if s.fixtureRoot == nil {
 		return syncDir(s.dir)

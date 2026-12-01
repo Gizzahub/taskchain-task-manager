@@ -153,9 +153,16 @@ func (s stateStore) lock() (func(), error) {
 		}
 		return nil, err
 	}
+	info, statErr := f.Stat()
+	if statErr != nil {
+		// Without a descriptor identity, the pathname cannot safely be removed.
+		_ = f.Close()
+		return nil, fmt.Errorf("stat mutation lock (lock retained): %w", statErr)
+	}
+	release := func() { _ = s.releaseAcquiredLock(path, info) }
 	failed := func(writeErr error) (func(), error) {
 		_ = f.Close()
-		_ = s.fsRemove(path)
+		release()
 		return nil, writeErr
 	}
 	if _, err := fmt.Fprintf(f, "pid=%d host=%s created=%s\n", os.Getpid(), lockHost(), time.Now().UTC().Format(time.RFC3339)); err != nil {
@@ -165,11 +172,38 @@ func (s stateStore) lock() (func(), error) {
 		return failed(fmt.Errorf("sync mutation lock: %w", err))
 	}
 	if err := f.Close(); err != nil {
-		_ = s.fsRemove(path)
+		release()
 		return nil, fmt.Errorf("close mutation lock: %w", err)
 	}
 	_ = s.fsSyncDir()
-	return func() { _ = s.fsRemove(path) }, nil
+	return release, nil
+}
+
+// releaseAcquiredLock unlinks path only when it is still the regular file
+// acquired in lock. A replacement inode or a symlink stays in place.
+// A real store on Darwin claims that directory entry before comparing
+// identity. Fixture stores and other platforms compare device and inode
+// through the store filesystem, then remove only on a match.
+func (s stateStore) releaseAcquiredLock(path string, owned os.FileInfo) error {
+	if owned == nil {
+		return errors.New("mutation lock has no acquired identity")
+	}
+	if s.fixtureRoot == nil {
+		if err := retireOwnedMutationLock(path, owned, nil, s.fsRemove, s.fsSyncDir, nil); !errors.Is(err, errCanonicalUnavailable) {
+			return err
+		}
+	}
+	st, err := s.fsLstat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if st.Mode()&os.ModeSymlink != 0 || !st.Mode().IsRegular() || !os.SameFile(owned, st) {
+		return nil
+	}
+	return s.fsRemove(path)
 }
 
 func (s stateStore) reclaimDeadLock() error {
