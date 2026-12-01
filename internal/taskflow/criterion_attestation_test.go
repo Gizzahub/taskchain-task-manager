@@ -37,6 +37,8 @@ func TestPytestCriterionStatus(t *testing.T) {
 		{"unrecognized case outcome", strings.Replace(junitPass, `name="test_ok"/>`, `name="test_ok"><flakyFailure/></testcase>`, 1), "", code(0)},
 		{"unexpected suite outcome", strings.Replace(junitPass, "</testsuite>", "<failure/></testsuite>", 1), "", code(0)},
 		{"unexpected report content", strings.Replace(junitPass, "</testsuites>", "<wrapper><testsuite/></wrapper></testsuites>", 1), "", code(0)},
+		{"duplicate suite count", strings.Replace(junitPass, `tests="1"`, `tests="0" tests="1"`, 1), "", code(0)},
+		{"XML directive", "<!DOCTYPE testsuites>" + junitSkip, "", code(0)},
 		{"trailing report", junitPass + junitFail, "", code(0)},
 		{"unknown code", "", "", code(99)},
 	} {

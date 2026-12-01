@@ -129,7 +129,6 @@ func pytestCriterionStatus(observed pytestObservation, junit []byte) (string, er
 }
 
 type pytestSuite struct {
-	XMLName  xml.Name
 	Tests    *int         `xml:"tests,attr"`
 	Failures *int         `xml:"failures,attr"`
 	Errors   *int         `xml:"errors,attr"`
@@ -140,7 +139,6 @@ type pytestSuite struct {
 }
 
 type pytestCase struct {
-	XMLName xml.Name
 	Name    string     `xml:"name,attr"`
 	Failure []struct{} `xml:"failure"`
 	Error   []struct{} `xml:"error"`
@@ -157,7 +155,7 @@ func readPytestJUnit(raw []byte) (pytestSuite, error) {
 		Suites  []pytestSuite `xml:"testsuite"`
 		Unknown []struct{}    `xml:",any"`
 	}
-	decoder := xml.NewDecoder(bytes.NewReader(raw))
+	decoder := xml.NewTokenDecoder(pytestXMLTokens{xml.NewDecoder(bytes.NewReader(raw))})
 	if err := decoder.Decode(&report); err != nil {
 		return pytestSuite{}, fmt.Errorf("decode pytest JUnit report: %w", err)
 	}
@@ -170,11 +168,11 @@ func readPytestJUnit(raw []byte) (pytestSuite, error) {
 			return pytestSuite{}, fmt.Errorf("unexpected trailing data in pytest JUnit report")
 		}
 	}
-	if report.XMLName.Space != "" || len(report.Unknown) != 0 || len(report.Suites) != 1 {
+	if len(report.Unknown) != 0 || len(report.Suites) != 1 {
 		return pytestSuite{}, fmt.Errorf("expected one pytest JUnit suite")
 	}
 	suite := report.Suites[0]
-	if suite.XMLName.Space != "" || len(suite.Unknown) != 0 {
+	if len(suite.Unknown) != 0 {
 		return pytestSuite{}, fmt.Errorf("unsupported pytest JUnit suite content")
 	}
 	if suite.Tests == nil || suite.Failures == nil || suite.Errors == nil || suite.Skipped == nil ||
@@ -183,7 +181,7 @@ func readPytestJUnit(raw []byte) (pytestSuite, error) {
 	}
 	var failures, errors, skipped int
 	for _, item := range suite.Cases {
-		if item.XMLName.Space != "" || item.Name == "" || len(item.Unknown) != 0 ||
+		if item.Name == "" || len(item.Unknown) != 0 ||
 			len(item.Failure)+len(item.Error)+len(item.Skipped) > 1 {
 			return pytestSuite{}, fmt.Errorf("invalid pytest JUnit test case")
 		}
@@ -195,4 +193,30 @@ func readPytestJUnit(raw []byte) (pytestSuite, error) {
 		return pytestSuite{}, fmt.Errorf("pytest JUnit suite counts disagree with the cases")
 	}
 	return suite, nil
+}
+
+type pytestXMLTokens struct{ source *xml.Decoder }
+
+func (tokens pytestXMLTokens) Token() (xml.Token, error) {
+	token, err := tokens.source.Token()
+	if err != nil {
+		return nil, err
+	}
+	switch element := token.(type) {
+	case xml.Directive:
+		return nil, fmt.Errorf("pytest JUnit report must not contain XML directives")
+	case xml.StartElement:
+		if element.Name.Space != "" {
+			return nil, fmt.Errorf("pytest JUnit elements must not have a namespace")
+		}
+		seen := make(map[string]bool, len(element.Attr))
+		for _, attr := range element.Attr {
+			name := attr.Name.Local
+			if attr.Name.Space != "" || name == "xmlns" || seen[name] {
+				return nil, fmt.Errorf("invalid or duplicate pytest JUnit attribute %q", name)
+			}
+			seen[name] = true
+		}
+	}
+	return token, nil
 }
