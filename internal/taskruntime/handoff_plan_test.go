@@ -2,7 +2,6 @@ package taskruntime
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,10 +25,13 @@ func TestPlanHandoffObservesExactExecutionWithoutMutation(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	declaration := fmt.Sprintf("schema-version: 1\nrepository-id: sample\nintegration-provider: gz-git\nworktree-roots:\n  host-a: %q\n", root)
+	declaration := "schema-version: 5\nrepository-id: sample\nintegration-provider: gz-git\nintegration-network-policy: allow\n"
 	if err := os.WriteFile(cfg, []byte(declaration), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	canonicalTestGit(t, primary, "add", "--", ConfigFile)
+	canonicalTestGit(t, primary, "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.invalid",
+		"-c", "commit.gpgsign=false", "commit", "-qm", "synthetic runtime declaration")
 	store := newStateStore(filepath.Join(primary, ".git"))
 	started := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 	execution := Execution{
@@ -81,5 +83,18 @@ func TestPlanHandoffObservesExactExecutionWithoutMutation(t *testing.T) {
 	}
 	if _, err := service.PlanHandoff(ctx, execution.Task, successor, head); err == nil {
 		t.Fatal("accepted a finishing execution")
+	}
+}
+
+func TestDecodeHandoffRepositoryIDRejectsAmbiguousDeclarations(t *testing.T) {
+	for _, data := range []string{
+		"schema-version: 5\nrepository-id: sample\nrepository-id: other\n",
+		"schema-version: 7\nrepository-id: sample\n",
+		"schema-version: 5\nrepository-id: Sample\n",
+		"schema-version: 5\nrepository-id: sample\n---\nrepository-id: other\n",
+	} {
+		if _, err := decodeHandoffRepositoryID([]byte(data)); err == nil {
+			t.Fatalf("accepted ambiguous identity: %q", data)
+		}
 	}
 }

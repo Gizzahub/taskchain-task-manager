@@ -1,14 +1,19 @@
 package taskruntime
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/githistory"
 	"github.com/Gizzahub/taskchain-task-manager/internal/integrationqueue"
+	"gopkg.in/yaml.v3"
 )
 
 // HandoffPlan captures a read-only observation for a later authorization.
@@ -49,9 +54,9 @@ func (s *Service) PlanHandoff(ctx context.Context, task string, successor Owner,
 	if primary.gitDir != primary.commonDir {
 		return empty, fmt.Errorf("handoff planning requires the primary checkout")
 	}
-	cfg, err := s.config()
+	repositoryID, err := s.handoffRepositoryID(ctx, primary.root)
 	if err != nil {
-		return empty, fmt.Errorf("load repository configuration: %w", err)
+		return empty, err
 	}
 	store := newStateStore(primary.commonDir)
 	if store.lockBlocks(s.now()) {
@@ -96,10 +101,6 @@ func (s *Service) PlanHandoff(ctx context.Context, task string, successor Owner,
 	if TerminalStatus(receipt.Status) || receipt.Status == StatusFinishing || isPartialCleanupReceipt(execution, receipt) || receipt.RequestID != "" {
 		return empty, fmt.Errorf("execution has a terminal, finishing or unresolved outcome")
 	}
-	root, err := s.worktreeRoot(cfg, execution.Owner.Host)
-	if err != nil || execution.Worktree != expectedWorktreePath(root, execution.Branch) {
-		return empty, fmt.Errorf("execution worktree does not match its configured owner path")
-	}
 	rawInventory, err := s.canonicalGit(ctx, primary.root, "--no-pager", "--no-replace-objects", "--no-lazy-fetch", "worktree", "list", "--porcelain", "-z")
 	if err != nil {
 		return empty, err
@@ -138,7 +139,7 @@ func (s *Service) PlanHandoff(ctx context.Context, task string, successor Owner,
 		return empty, fmt.Errorf("task runtime mutation started during handoff planning")
 	}
 	return HandoffPlan{
-		SchemaVersion: 1, RepositoryID: cfg.RepositoryID,
+		SchemaVersion: 1, RepositoryID: repositoryID,
 		Generation: integrationqueue.Generation{
 			Task: execution.Task, Type: execution.Type, Purpose: string(EffectivePurpose(execution.Purpose)),
 			Source: execution.Source, Branch: execution.Branch, Worktree: execution.Worktree,
@@ -147,6 +148,56 @@ func (s *Service) PlanHandoff(ctx context.Context, task string, successor Owner,
 		},
 		Successor: successor, Checkpoint: expectedCheckpoint, RevalidateRequired: true,
 	}, nil
+}
+
+// handoffRepositoryID reads only identity from the committed declaration.
+// Layout and writer policy are the applying authority's responsibility.
+func (s *Service) handoffRepositoryID(ctx context.Context, root string) (string, error) {
+	head, err := s.canonicalGit(ctx, root, "--no-pager", "--no-replace-objects", "--no-lazy-fetch", "rev-parse", "--verify", "HEAD^{commit}")
+	commit := strings.TrimSuffix(string(head), "\n")
+	if err != nil || !validOID(commit) {
+		return "", fmt.Errorf("cannot resolve the primary checkout commit")
+	}
+	object := commit + ":" + ConfigFile
+	size, err := s.canonicalGit(ctx, root, "--no-pager", "--no-replace-objects", "--no-lazy-fetch", "cat-file", "-s", object)
+	length, parseErr := strconv.Atoi(strings.TrimSuffix(string(size), "\n"))
+	if err != nil || parseErr != nil || length <= 0 || length > canonicalConfigMaxBytes {
+		return "", fmt.Errorf("committed runtime declaration is missing or outside the size limit")
+	}
+	data, err := s.canonicalGit(ctx, root, "--no-pager", "--no-replace-objects", "--no-lazy-fetch", "cat-file", "blob", object)
+	if err != nil || len(data) != length || !utf8.Valid(data) {
+		return "", fmt.Errorf("cannot read the committed runtime declaration")
+	}
+	return decodeHandoffRepositoryID(data)
+}
+
+func decodeHandoffRepositoryID(data []byte) (string, error) {
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	var doc, extra yaml.Node
+	if err := decoder.Decode(&doc); err != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode ||
+		canonicalYAMLTree(doc.Content[0], 0) != nil || decoder.Decode(&extra) != io.EOF {
+		return "", fmt.Errorf("invalid committed runtime declaration")
+	}
+	var repositoryID string
+	var version int
+	fields := doc.Content[0].Content
+	for i := 0; i < len(fields); i += 2 {
+		value := fields[i+1]
+		switch fields[i].Value {
+		case "repository-id":
+			if value.Kind == yaml.ScalarNode && value.Tag == "!!str" {
+				repositoryID = value.Value
+			}
+		case "schema-version":
+			if value.Kind == yaml.ScalarNode && value.Tag == "!!int" {
+				version, _ = strconv.Atoi(value.Value)
+			}
+		}
+	}
+	if version < 1 || version > 6 || repositoryID == "" || NormalizeIdentity(repositoryID) != repositoryID {
+		return "", fmt.Errorf("unsupported runtime declaration version or repository identity")
+	}
+	return repositoryID, nil
 }
 
 func checkHandoffGitEnvironment() error {
