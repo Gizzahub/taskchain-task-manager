@@ -138,6 +138,9 @@ func Create(ctx context.Context, opts NewCardOptions) (*NewCardResult, error) {
 	// The id is taken LAST because taking it is a WRITE: the reservation
 	// ledger remembers the number whether or not a card follows it, so every
 	// refusal above this line must stay free.
+	if err := refuseDirectFileRoleWrite(opts.Root); err != nil {
+		return nil, err
+	}
 	id := explicitID
 	if id == "" {
 		id, err = allocateID(ctx, opts.Root, prefix)

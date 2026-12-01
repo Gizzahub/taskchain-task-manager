@@ -90,15 +90,35 @@ func acceptIndexEntry(mode, stage, path string) error {
 }
 
 // ValidateStaged runs the board validator against an index snapshot.
-// Warnings other than quality-review-receipt are dropped. Admission is not
-// probed: the snapshot is not a git repository.
-func ValidateStaged(ctx context.Context, snapshot string) (findings, warnings []StagedItem, err error) {
+// File bytes come from that snapshot. File-role rules come from the live
+// board journal. Warnings other than quality-review-receipt and structure
+// are dropped. Admission is not probed: the snapshot is not a git repository.
+func ValidateStaged(ctx context.Context, root, snapshot string) (findings, warnings []StagedItem, err error) {
 	if err := CheckConfigYAML(snapshot); err != nil {
+		return nil, nil, err
+	}
+	policy, err := ActiveBoardPolicy(root)
+	if err != nil {
 		return nil, nil, err
 	}
 	results, _, err := ValidateAllIn(ctx, snapshot, "tasks", cardCheck{skipVacuousProbe: true})
 	if err != nil {
 		return nil, nil, err
+	}
+	if policy.FileRolesEnabled() {
+		// An index that staged no tasks tree has no snapshot bytes to classify.
+		// A present tree, including a symlink, stays the scanner's decision.
+		_, statErr := os.Lstat(filepath.Join(snapshot, "tasks"))
+		if statErr != nil && !os.IsNotExist(statErr) {
+			return nil, nil, statErr
+		}
+		if statErr == nil {
+			structure, scanErr := fileRoleStructureResults(snapshot, "tasks", policy)
+			if scanErr != nil {
+				return nil, nil, scanErr
+			}
+			results = append(results, structure...)
+		}
 	}
 	findings = []StagedItem{}
 	warnings = []StagedItem{}
@@ -107,7 +127,7 @@ func ValidateStaged(ctx context.Context, snapshot string) (findings, warnings []
 			findings = append(findings, StagedItem{Path: filepath.ToSlash(result.Path), Kind: issue.Field, Message: issue.Message})
 		}
 		for _, issue := range result.Warnings {
-			if issue.Field == "quality-review-receipt" {
+			if issue.Field == "quality-review-receipt" || issue.Field == "structure" {
 				warnings = append(warnings, StagedItem{Path: filepath.ToSlash(result.Path), Kind: issue.Field, Message: issue.Message})
 			}
 		}

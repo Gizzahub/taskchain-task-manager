@@ -95,6 +95,11 @@ func enableSharedStep(dir string, resume bool, step func(string) error) (result 
 	}
 	var state sharedState
 	if s.state == nil {
+		for _, b := range boards {
+			if err := admitFreshBoard(b.root); err != nil {
+				return result, err
+			}
+		}
 		var token [16]byte
 		if _, err := rand.Read(token[:]); err != nil {
 			return result, err

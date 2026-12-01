@@ -38,6 +38,9 @@ func ResolveIssueWithByFlag(ctx context.Context, root, cardPath, resolution, by 
 
 func resolveIssue(ctx context.Context, root, cardPath, resolution, by string, byProvided bool) (*ResolveResult, error) {
 	_ = ctx
+	if err := refuseDirectFileRoleWrite(root); err != nil {
+		return nil, err
+	}
 	by = strings.TrimSpace(by)
 	if resolution != "fixed" && resolution != "wontfix" && resolution != "duplicate" && resolution != "invalid" {
 		return nil, fmt.Errorf("invalid resolution %q (allowed: fixed, wontfix, duplicate, invalid)", resolution)

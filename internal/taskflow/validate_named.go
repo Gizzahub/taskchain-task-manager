@@ -73,14 +73,24 @@ func (t CriterionTree) Cleanup(errOut io.Writer) {
 // refusal). already-passing errors follow the probe tree, not a second probe
 // of the work tree.
 func ValidateNamed(ctx context.Context, w io.Writer, root, tasksDir string, files []string, tree CriterionTree) (invalid, firstErrors int, err error) {
+	policy, policyErr := ActiveBoardPolicy(root)
+	if policyErr != nil {
+		return 0, 0, &BoardUnavailable{Err: policyErr}
+	}
+	structure, structureErr := fileRoleStructureResults(root, tasksDir, policy)
+	if structureErr != nil {
+		return 0, 0, &BoardUnavailable{Err: structureErr}
+	}
 	index := buildCorpusIndex(root)
 	var citations Citations
 	total := Admission{Tree: tree.Description}
+	rels := make([]string, 0, len(files))
 	for i, file := range files {
 		card, readErr := readNamedCard(root, tasksDir, file)
 		if readErr != nil {
 			return 0, 0, readErr
 		}
+		rels = append(rels, card.TasksRel)
 		var result ValidationResult
 		if isDecisionDoc(card.TasksRel) && !isNonCardFile(filepath.Base(card.TasksRel)) {
 			result = validateDecisionDocument(ctx, root, tasksDir, card)
@@ -99,6 +109,7 @@ func ValidateNamed(ctx context.Context, w io.Writer, root, tasksDir string, file
 		}
 		total = total.merge(admission)
 	}
+	writeStructureWarnings(w, filterNamedStructure(structure, tasksDir, rels))
 	if len(files) > 1 {
 		fmt.Fprintln(w, "---")
 		fmt.Fprintf(w, "Summary: %d valid, %d invalid (total: %d)\n", len(files)-invalid, invalid, len(files))

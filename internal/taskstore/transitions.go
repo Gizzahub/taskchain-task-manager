@@ -184,6 +184,9 @@ func ClaimResume(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 	if found.Card.ID == "" {
 		return ClaimRecord{}, fmt.Errorf("task %s is not resumable", req.ID)
 	}
+	if err := admitBoardFiles(r, policy); err != nil {
+		return ClaimRecord{}, err
+	}
 	rec := ClaimRecord{ID: req.ID, Owner: req.Owner, Token: req.Token, Status: outputvocab.ClaimHeld}
 	j.Records = append(j.Records, rec)
 	if err := ensureReleaseCapacity(j); err != nil {

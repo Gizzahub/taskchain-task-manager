@@ -81,8 +81,20 @@ func taskValidateAll(ctx context.Context, out io.Writer, root, tasksDir string, 
 			return fmt.Errorf("no task files found under %s/, but --require-cards was given; that tree is empty or unreachable", tasksDir)
 		}
 	}
-	invalid, err := taskflow.RenderValidateAllInWithTree(ctx, out, root, tasksDir, tree)
+	policy, err := taskflow.ActiveBoardPolicy(root)
 	if err != nil {
+		return &taskflow.BoardUnavailable{Err: err}
+	}
+	var invalid int
+	if policy.FileRolesEnabled() {
+		invalid, err = taskflow.RenderValidatePolicyTree(ctx, out, root, tasksDir, policy, tree)
+	} else {
+		invalid, err = taskflow.RenderValidateAllInWithTree(ctx, out, root, tasksDir, tree)
+	}
+	if err != nil {
+		if policy.FileRolesEnabled() {
+			return &taskflow.BoardUnavailable{Err: err}
+		}
 		return err
 	}
 	if invalid > 0 {
@@ -108,7 +120,7 @@ func taskValidateStaged(ctx context.Context, jsonOut bool, out, errOut io.Writer
 	if !jsonOut {
 		fmt.Fprintln(out, taskflow.ReferenceStamp)
 	}
-	findings, warnings, err := taskflow.ValidateStaged(ctx, snapshot)
+	findings, warnings, err := taskflow.ValidateStaged(ctx, root, snapshot)
 	if err != nil {
 		return usagef("%s", err.Error())
 	}

@@ -61,6 +61,9 @@ func legacyArchiveWithStep(dir string, req LegacyArchiveRequest, adopt, recoverO
 	if recoverOnly {
 		return result, errors.New("matching legacy archive not found; recovery never starts an operation")
 	}
+	if err := admitFreshBoard(s.root); err != nil {
+		return result, err
+	}
 	rec, err := s.prepareLegacy(req, archiveRecord{})
 	if err != nil {
 		return result, err

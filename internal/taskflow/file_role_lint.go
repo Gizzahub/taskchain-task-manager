@@ -1,12 +1,27 @@
 package taskflow
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardfiles"
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 )
+
+// refuseDirectFileRoleWrite rejects a board mutation that does not go through
+// boardfiles.Scan. Legacy policies stay on their existing writer. The store
+// writers admit the same scanner; this refusal is for the direct card writers.
+func refuseDirectFileRoleWrite(root string) error {
+	policy, err := ActiveBoardPolicy(root)
+	if err != nil {
+		return err
+	}
+	if !policy.FileRolesEnabled() {
+		return nil
+	}
+	return errors.New("opted-in file-role board refuses a writer that does not use board file admission")
+}
 
 // LintActive applies the file-role scanner only when the board's active,
 // authority-bound policy opted into schema 4. Older policy schemas retain the

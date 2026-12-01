@@ -96,6 +96,9 @@ func registerContextWithStep(dir string, raw []byte, step func(string) error) (r
 	if err != nil {
 		return result, err
 	}
+	if err := admitFreshBoard(r); err != nil {
+		return result, err
+	}
 	if _, err := contextDirectories(r, doc.Kind(), doc.ID(), true); err != nil {
 		return result, err
 	}

@@ -83,9 +83,6 @@ func LinkEvidence(dir, taskID string, rawReceipt []byte, expectedSHA256 string, 
 		return result, err
 	}
 	rec.TaskID = canonical
-	if _, err := evidenceDirectories(r, canonical, true); err != nil {
-		return result, err
-	}
 	name := evidencePath(canonical, rec.EventID)
 	previous, found, err := readEvidenceLink(r, canonical, rec.EventID)
 	if err != nil {
@@ -96,6 +93,12 @@ func LinkEvidence(dir, taskID string, rawReceipt []byte, expectedSHA256 string, 
 			return result, errors.New("evidence event already contains different immutable link")
 		}
 		return evidenceResult(rec, false), nil
+	}
+	if err := admitFreshBoard(r); err != nil {
+		return result, err
+	}
+	if _, err := evidenceDirectories(r, canonical, true); err != nil {
+		return result, err
 	}
 	raw, err := json.Marshal(rec)
 	if err != nil {

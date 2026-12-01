@@ -75,6 +75,9 @@ func relocateWithStep(dir string, req RelocationRequest, adopt, recoverOnly bool
 	if recoverOnly {
 		return result, errors.New("matching relocation not found; recovery never starts an operation")
 	}
+	if err := admitFreshBoard(s.root); err != nil {
+		return result, err
+	}
 	rec, err := s.prepareRelocation(req)
 	if err != nil {
 		return result, err

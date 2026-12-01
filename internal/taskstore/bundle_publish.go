@@ -93,6 +93,9 @@ func publishBundleWithStep(dir string, raw []byte, options BundleOptions, step f
 	if options.Resume {
 		return result, errors.New("bundle request has no recorded transaction to resume")
 	}
+	if err := admitFreshBoard(s.root); err != nil {
+		return result, err
+	}
 	record, err := s.prepareRecord(document)
 	if err != nil {
 		return result, err

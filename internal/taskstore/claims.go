@@ -95,6 +95,9 @@ func Claim(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 	if !found {
 		return ClaimRecord{}, fmt.Errorf("task %s is not ready", req.ID)
 	}
+	if err := admitBoardFiles(r, policy); err != nil {
+		return ClaimRecord{}, err
+	}
 	record = ClaimRecord{ID: req.ID, Owner: req.Owner, Token: req.Token, Status: outputvocab.ClaimHeld}
 	ledger.Records = append(ledger.Records, record)
 	if err := ensureReleaseCapacity(ledger); err != nil {

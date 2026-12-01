@@ -63,6 +63,9 @@ func repairStatusWithStep(dir string, req RepairRequest, adopt, recoverOnly bool
 	if recoverOnly {
 		return result, errors.New("matching repair not found; recovery never starts an operation")
 	}
+	if err := admitFreshBoard(s.root); err != nil {
+		return result, err
+	}
 	rec, err := prepareRepair(s, req)
 	if err != nil {
 		return result, err

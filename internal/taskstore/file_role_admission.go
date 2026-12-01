@@ -8,6 +8,17 @@ import (
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 )
 
+// admitFreshBoard is the one admission for a writer that is about to start
+// a new mutation. Replay of a journaled request must not call it: finishing
+// the original request is not a new classification.
+func admitFreshBoard(r *os.Root) error {
+	policy, err := policyForBoard(r)
+	if err != nil {
+		return err
+	}
+	return admitBoardFiles(r, policy)
+}
+
 // admitBoardFiles rejects an opted-in board with unassigned filesystem
 // entries. Callers hold the board mutation lock when admission protects a
 // writer, so ScanRoot observes the same pinned root that later receives the

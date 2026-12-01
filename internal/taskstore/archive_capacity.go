@@ -45,6 +45,9 @@ func archiveCapacityWithStep(dir, upgradeID string, adopt, resume bool, step fun
 }
 
 func startArchiveCapacity(s *archiveCapacitySession, upgradeID string, step func(string) error) error {
+	if err := admitFreshBoard(s.root); err != nil {
+		return err
+	}
 	targetJournal := s.journal
 	targetJournal.SchemaVersion = 2
 	target, err := archiveCapacityJournalBytes(targetJournal)

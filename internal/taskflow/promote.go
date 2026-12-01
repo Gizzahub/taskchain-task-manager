@@ -53,6 +53,11 @@ func Promote(ctx context.Context, root string, opts PromoteOptions) (*PromoteRes
 	if err := readableTasksDir(root); err != nil {
 		return nil, err
 	}
+	if !opts.DryRun {
+		if err := refuseDirectFileRoleWrite(root); err != nil {
+			return nil, err
+		}
+	}
 	cards, err := LoadLiveCards(root)
 	if err != nil {
 		return nil, err

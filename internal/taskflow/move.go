@@ -36,6 +36,9 @@ type LinkUpdate struct {
 // It returns the destination path relative to the tasks directory, whether a
 // **Status** body cell was rewritten, and the link update.
 func MoveCard(root, cardPath string, dest MoveDestination) (newRel string, synced bool, links LinkUpdate, err error) {
+	if err := refuseDirectFileRoleWrite(root); err != nil {
+		return "", false, links, err
+	}
 	srcRel, ok := relUnderTasks(cardPath)
 	if !ok {
 		return "", false, links, fmt.Errorf("%q is not under %s/", cardPath, tasksDirName())
@@ -92,6 +95,9 @@ func MoveCard(root, cardPath string, dest MoveDestination) (newRel string, synce
 // reconciles inbound links. It refuses cards outside tasks/ and cards already
 // under storage, and refuses a destination that already exists.
 func ArchiveCard(root, cardPath string) (newRel string, links LinkUpdate, err error) {
+	if err := refuseDirectFileRoleWrite(root); err != nil {
+		return "", links, err
+	}
 	srcRel, ok := relUnderTasks(cardPath)
 	if !ok {
 		return "", links, fmt.Errorf("%q is not under %s/", cardPath, tasksDirName())
