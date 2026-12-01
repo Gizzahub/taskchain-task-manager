@@ -143,11 +143,15 @@ func authenticateCriterionReceipt(raw []byte, key ed25519.PublicKey) ([]byte, er
 	if err != nil {
 		return nil, fmt.Errorf("decode DSSE signature: %w", err)
 	}
-	pae := fmt.Appendf(nil, "DSSEv1 %d %s %d ", len(criterionEvidenceType), criterionEvidenceType, len(payload))
-	if !ed25519.Verify(key, append(pae, payload...), signature) {
+	if !ed25519.Verify(key, criterionPAE(payload), signature) {
 		return nil, fmt.Errorf("criterion result signature is invalid")
 	}
 	return payload, nil
+}
+
+func criterionPAE(payload []byte) []byte {
+	prefix := fmt.Appendf(nil, "DSSEv1 %d %s %d ", len(criterionEvidenceType), criterionEvidenceType, len(payload))
+	return append(prefix, payload...)
 }
 
 // Read only the recognized DSSE members. Extension values and keyid do not
