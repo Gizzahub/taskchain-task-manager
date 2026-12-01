@@ -1,5 +1,23 @@
 # Lifecycle authority preparation
 
+## Execution handoff planning
+
+`taskchain-task-manager task run-handoff-plan` prints a versioned JSON
+observation for one existing delivery execution from the primary checkout.
+Pass its exact task ID, the
+intended successor's actor, host and kind, and the full local checkpoint
+commit with `--task`, `--to-actor`, `--to-host`, `--to-kind` and
+`--checkpoint`. The plan identifies the repository from the primary
+checkout's committed declaration and includes the recorded generation and
+observed checkpoint. A worktree registered in Git must match the ledger.
+
+This command is read-only. It does not attest to a clean working tree, issue
+an approval, transfer ownership or budget, or publish a ref. An executor must
+revalidate the plan and current resources under the mutation authority before
+making a handoff.
+
+## Canonical repository resolver
+
 The internal canonical-repository resolver is inactive preparation. No CLI or
 runtime mutation uses it. Existing runtime schema support and config resolution
 remain unchanged. It does not read config bytes, validate ACLs or grant authority.
