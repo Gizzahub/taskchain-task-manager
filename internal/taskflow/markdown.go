@@ -115,10 +115,11 @@ var criterionCheckboxRe = regexp.MustCompile(`^-\s*\[([ xX>])\]\s+(.*)$`)
 
 // Criterion is one checkbox line a validator grades.
 type Criterion struct {
-	Text    string
-	Checked bool
-	Command string
-	Line    int
+	Text     string
+	Checked  bool
+	Command  string
+	Line     int
+	deferred bool
 }
 
 // criteriaScan collects the checkbox criteria of one body plus any verify
@@ -358,7 +359,7 @@ func scanVisibleCriteriaLine(scan *criteriaScan, visible string, lineNo int) {
 	if indented {
 		return
 	}
-	line := Criterion{Text: strings.TrimSpace(m[2]), Checked: m[1] == "x" || m[1] == "X", Line: lineNo}
+	line := Criterion{Text: strings.TrimSpace(m[2]), Checked: m[1] == "x" || m[1] == "X", Line: lineNo, deferred: m[1] == ">"}
 	if command, ok := verifyBindingCommand(line.Text); ok {
 		line.Command = command
 	}

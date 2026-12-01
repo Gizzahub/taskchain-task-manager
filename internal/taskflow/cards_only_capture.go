@@ -34,19 +34,7 @@ func CaptureCardsOnlyRef(ctx context.Context, root, board, ref string) (CardsOnl
 	if err := captureBoardPath(board); err != nil {
 		return CardsOnlyCapture{}, err
 	}
-	tree, err := captureGit(ctx, root, 256, "rev-parse", "--verify", "--end-of-options", ref+"^{tree}")
-	if err != nil {
-		return CardsOnlyCapture{}, err
-	}
-	oid := strings.TrimSpace(string(tree))
-	if !captureOID(oid) {
-		return CardsOnlyCapture{}, fmt.Errorf("invalid resolved tree OID")
-	}
-	raw, err := captureGit(ctx, root, 16<<20, "ls-tree", "-r", "-z", "--full-tree", oid, "--", board)
-	if err != nil {
-		return CardsOnlyCapture{}, err
-	}
-	leaves, err := parseCaptureListing(raw, board, false)
+	oid, leaves, err := captureBoardTree(ctx, root, board, ref)
 	if err != nil {
 		return CardsOnlyCapture{}, err
 	}
@@ -61,7 +49,24 @@ func CaptureCardsOnlyRef(ctx context.Context, root, board, ref string) (CardsOnl
 	if err := binding.verify(ctx, false); err != nil {
 		return CardsOnlyCapture{}, err
 	}
-	return CardsOnlyCapture{Snapshot: snapshot, TreeOID: oid}, err
+	return CardsOnlyCapture{Snapshot: snapshot, TreeOID: oid}, nil
+}
+
+func captureBoardTree(ctx context.Context, root, board, ref string) (string, []captureLeaf, error) {
+	tree, err := captureGit(ctx, root, 256, "rev-parse", "--verify", "--end-of-options", ref+"^{tree}")
+	if err != nil {
+		return "", nil, err
+	}
+	oid := strings.TrimSpace(string(tree))
+	if !captureOID(oid) {
+		return "", nil, fmt.Errorf("invalid resolved tree OID")
+	}
+	raw, err := captureGit(ctx, root, 16<<20, "ls-tree", "-r", "-z", "--full-tree", oid, "--", board)
+	if err != nil {
+		return "", nil, err
+	}
+	leaves, err := parseCaptureListing(raw, board, false)
+	return oid, leaves, err
 }
 
 // CaptureCardsOnlyIndex reads stage-zero OIDs and rechecks the board listing.
