@@ -45,17 +45,6 @@ type VerifiedCriterionEvidence struct {
 	Accepted      bool   `json:"accepted"`
 }
 
-type dsseEnvelope struct {
-	PayloadType string          `json:"payloadType"`
-	Payload     string          `json:"payload"`
-	Signatures  []dsseSignature `json:"signatures"`
-}
-
-type dsseSignature struct {
-	KeyID string `json:"keyid,omitempty"`
-	Sig   string `json:"sig"`
-}
-
 // VerifyCriterionEvidence authenticates a single DSSE signature with a pinned
 // Ed25519 key and resolves the requested criterion again from Git.
 func VerifyCriterionEvidence(ctx context.Context, root, board string, target CriterionEvidenceTarget, receipt, publicKey []byte) (VerifiedCriterionEvidence, error) {
@@ -72,7 +61,7 @@ func VerifyCriterionEvidence(ctx context.Context, root, board string, target Cri
 		return VerifiedCriterionEvidence{}, err
 	}
 	var result criterionResult
-	if err := decodeCriterionJSON(payload, &result, true); err != nil {
+	if err := decodeCriterionJSON(payload, &result); err != nil {
 		return VerifiedCriterionEvidence{}, fmt.Errorf("decode signed criterion result: %w", err)
 	}
 	if result.Version != 1 || strings.TrimSpace(result.RunID) == "" {
@@ -132,18 +121,25 @@ func criterionPublicKey(raw []byte) (ed25519.PublicKey, error) {
 }
 
 func authenticateCriterionReceipt(raw []byte, key ed25519.PublicKey) ([]byte, error) {
-	var envelope dsseEnvelope
-	if err := decodeCriterionJSON(raw, &envelope, false); err != nil {
+	var payloadType, encodedPayload string
+	var signatures []json.RawMessage
+	if err := decodeDSSEObject(raw, map[string]any{
+		"payloadType": &payloadType, "payload": &encodedPayload, "signatures": &signatures,
+	}); err != nil {
 		return nil, fmt.Errorf("decode criterion DSSE envelope: %w", err)
 	}
-	if envelope.PayloadType != criterionEvidenceType || len(envelope.Signatures) != 1 {
+	if payloadType != criterionEvidenceType || len(signatures) != 1 {
 		return nil, fmt.Errorf("expected a criterion result envelope with one signature")
 	}
-	payload, err := decodeDSSEBase64(envelope.Payload)
+	var encodedSignature string
+	if err := decodeDSSEObject(signatures[0], map[string]any{"sig": &encodedSignature}); err != nil {
+		return nil, fmt.Errorf("decode criterion DSSE signature: %w", err)
+	}
+	payload, err := decodeDSSEBase64(encodedPayload)
 	if err != nil {
 		return nil, fmt.Errorf("decode DSSE payload: %w", err)
 	}
-	signature, err := decodeDSSEBase64(envelope.Signatures[0].Sig)
+	signature, err := decodeDSSEBase64(encodedSignature)
 	if err != nil {
 		return nil, fmt.Errorf("decode DSSE signature: %w", err)
 	}
@@ -152,6 +148,48 @@ func authenticateCriterionReceipt(raw []byte, key ed25519.PublicKey) ([]byte, er
 		return nil, fmt.Errorf("criterion result signature is invalid")
 	}
 	return payload, nil
+}
+
+// Read only the recognized DSSE members. Extension values and keyid do not
+// participate in signature verification and are skipped as opaque JSON.
+func decodeDSSEObject(raw []byte, fields map[string]any) error {
+	if !utf8.Valid(raw) {
+		return fmt.Errorf("DSSE JSON must use UTF-8")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	token, err := decoder.Token()
+	if err != nil {
+		return err
+	}
+	if token != json.Delim('{') {
+		return fmt.Errorf("expected a DSSE JSON object")
+	}
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return err
+		}
+		name := token.(string) // Inside an object, Token checks that the member name is a string.
+		target, known := fields[name]
+		if known {
+			if target == nil {
+				return fmt.Errorf("duplicate DSSE member %q", name)
+			}
+			fields[name] = nil
+		} else {
+			target = new(json.RawMessage)
+		}
+		if err := decoder.Decode(target); err != nil {
+			return err
+		}
+	}
+	if _, err := decoder.Token(); err != nil {
+		return err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return fmt.Errorf("unexpected data after DSSE JSON object")
+	}
+	return nil
 }
 
 func decodeDSSEBase64(encoded string) ([]byte, error) {
@@ -165,7 +203,7 @@ func decodeDSSEBase64(encoded string) ([]byte, error) {
 	return nil, fmt.Errorf("invalid base64")
 }
 
-func decodeCriterionJSON(raw []byte, target any, rejectUnknown bool) error {
+func decodeCriterionJSON(raw []byte, target any) error {
 	if !utf8.Valid(raw) {
 		return fmt.Errorf("criterion evidence JSON must use UTF-8")
 	}
@@ -178,16 +216,14 @@ func decodeCriterionJSON(raw []byte, target any, rejectUnknown bool) error {
 		return fmt.Errorf("unexpected data after JSON value")
 	}
 	decoder = json.NewDecoder(bytes.NewReader(raw))
-	if rejectUnknown {
-		decoder.DisallowUnknownFields()
-	}
+	decoder.DisallowUnknownFields()
 	return decoder.Decode(target)
 }
 
 // Check for duplicates before typed decoding, including the case-insensitive
 // matches that encoding/json allows for struct fields.
 func checkCriterionJSONValue(decoder *json.Decoder, depth int) error {
-	if depth > 128 {
+	if depth > 4 {
 		return fmt.Errorf("criterion evidence JSON is nested too deeply")
 	}
 	token, err := decoder.Token()

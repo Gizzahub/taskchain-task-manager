@@ -16,6 +16,17 @@ import (
 	"testing"
 )
 
+type fixtureDSSEEnvelope struct {
+	PayloadType string                 `json:"payloadType"`
+	Payload     string                 `json:"payload"`
+	Signatures  []fixtureDSSESignature `json:"signatures"`
+}
+
+type fixtureDSSESignature struct {
+	KeyID string `json:"keyid,omitempty"`
+	Sig   string `json:"sig"`
+}
+
 func TestVerifyCriterionEvidence(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
@@ -87,7 +98,8 @@ func TestVerifyCriterionEvidence(t *testing.T) {
 
 	t.Run("ignore envelope extension", func(t *testing.T) {
 		raw := signCriterionFixture(t, fixtureJSON(t, result), privateKey)
-		receipt := append([]byte(`{"extension":{"nested":{"value":0}},`), raw[1:]...)
+		extension := `{"extension":` + strings.Repeat("[", 10) + `{"확장":0}` + strings.Repeat("]", 10) + ","
+		receipt := append([]byte(extension), raw[1:]...)
 		if verified, err := VerifyCriterionEvidence(ctx, root, "tasks", target, receipt, key); err != nil || !verified.Accepted {
 			t.Fatalf("verified = %#v, %v", verified, err)
 		}
@@ -101,7 +113,7 @@ func TestVerifyCriterionEvidence(t *testing.T) {
 		}
 	})
 	t.Run("invalid signature", func(t *testing.T) {
-		var envelope dsseEnvelope
+		var envelope fixtureDSSEEnvelope
 		raw := signCriterionFixture(t, fixtureJSON(t, result), privateKey)
 		if err := json.Unmarshal(raw, &envelope); err != nil {
 			t.Fatal(err)
@@ -126,8 +138,8 @@ func signCriterionFixture(t *testing.T, payload []byte, key ed25519.PrivateKey) 
 	t.Helper()
 	const payloadType = "application/vnd.taskchain.criterion-result.v1+json"
 	prefix := strings.Join([]string{"DSSEv1", strconv.Itoa(len(payloadType)), payloadType, strconv.Itoa(len(payload)), ""}, " ")
-	return fixtureJSON(t, dsseEnvelope{
+	return fixtureJSON(t, fixtureDSSEEnvelope{
 		PayloadType: payloadType, Payload: base64.URLEncoding.EncodeToString(payload),
-		Signatures: []dsseSignature{{KeyID: "fixture", Sig: base64.StdEncoding.EncodeToString(ed25519.Sign(key, append([]byte(prefix), payload...)))}},
+		Signatures: []fixtureDSSESignature{{KeyID: "fixture", Sig: base64.StdEncoding.EncodeToString(ed25519.Sign(key, append([]byte(prefix), payload...)))}},
 	})
 }
