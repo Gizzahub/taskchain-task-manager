@@ -84,3 +84,45 @@ Interruption, no collection, and invocations without a usable pytest result
 yield `not-run`. Malformed or contradictory result evidence is refused.
 Store the signed JSON output with the originating run. The verifier still
 requires independent expected repository, runner, platform and criterion values.
+
+## Capturing a pytest observation
+
+The protected workflow supplies a version-1 request with the repository,
+commit, tree, card ID, criterion digest, runner, run ID and required platform
+fields described above. It also supplies `timeoutSeconds` (1–3600) and the
+approved command as an `argv` array. The executable is an absolute path
+provided by the worker. Include `"--junitxml", "{junit}"` exactly once.
+For example, with an approved `uv` installation:
+
+```json
+["/opt/tools/uv", "run", "--locked", "pytest", "--junitxml", "{junit}", "tests/test_example.py"]
+```
+
+The workflow must bind that invocation to the selected criterion before it
+creates the request. It must restrict the repository revisions and artifact
+sources eligible for signing. Run the command in a disposable, credential-free
+worker. The tracked snapshot gives reproducible files but does not sandbox
+Python code. Use a worker boundary that protects the supervisor and artifact
+channel from the workload. Install tools and dependencies through the trusted
+worker configuration. The subprocess receives PATH, scratch HOME and TMPDIR,
+and a Git discovery ceiling to keep incidental Git commands out of the
+supervisor's checkout.
+
+```sh
+taskchain-task-manager task criterion-run-pytest \
+  --approved-request approved-request.json > observation-bundle.json
+```
+
+The supervisor checks the exact committed criterion and actual worker platform,
+then invokes the approved argv in a tracked snapshot and captures a bounded
+report. It never derives argv from the card. The command is supported on Unix
+workers with process groups. A deadline or cancellation ends the process group
+and produces an observation without a pytest exit code. Process output goes to
+stderr. A successful command writes a bundle to stdout, including for a valid
+failed, skipped, or unexecuted result. Contradictory or unusable input is an
+error and does not produce a bundle.
+
+Transport the bundle as an authenticated artifact from the approved run.
+In the separate signing environment, use
+`criterion-attest-pytest --bundle observation-bundle.json --signing-key runner.pkcs8.pem`.
+The signer rechecks the selected criterion, report digest and verdict.
