@@ -19,6 +19,7 @@ import (
 const (
 	MaxPytestJUnitBytes  = 16 << 20
 	MaxPytestBundleBytes = 24 << 20
+	maxPytestLogBytes    = 1 << 20
 )
 
 type pytestRunRequest struct {
@@ -148,7 +149,8 @@ func runApprovedPytest(ctx context.Context, snapshot string, request pytestRunRe
 		"PATH=" + os.Getenv("PATH"), "HOME=" + scratch, "TMPDIR=" + scratch,
 		"GIT_CEILING_DIRECTORIES=" + filepath.Dir(snapshot),
 	}
-	cmd.Stdout, cmd.Stderr = logs, logs
+	processLogs := &pytestProcessLogs{writer: logs, remaining: maxPytestLogBytes}
+	cmd.Stdout, cmd.Stderr = processLogs, processLogs
 	cmd.WaitDelay = 2 * time.Second
 	if err := configureCriterionProcess(cmd); err != nil {
 		return nil, nil, err
@@ -175,27 +177,20 @@ func runApprovedPytest(ctx context.Context, snapshot string, request pytestRunRe
 }
 
 func readPytestReport(root *os.Root, name string) ([]byte, error) {
-	info, err := root.Lstat(name)
+	file, err := openCriterionReport(root, name)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
 	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > MaxPytestJUnitBytes {
 		return nil, fmt.Errorf("pytest report must be a nonempty, bounded regular file")
-	}
-	file, err := root.Open(name)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	opened, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-		return nil, fmt.Errorf("pytest report changed before collection")
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, MaxPytestJUnitBytes+1))
 	if err != nil {
@@ -205,6 +200,34 @@ func readPytestReport(root *os.Root, name string) ([]byte, error) {
 		return nil, fmt.Errorf("pytest report size changed during collection")
 	}
 	return raw, nil
+}
+
+type pytestProcessLogs struct {
+	writer    io.Writer
+	remaining int
+	truncated bool
+}
+
+func (logs *pytestProcessLogs) Write(raw []byte) (int, error) {
+	if logs.truncated {
+		return len(raw), nil
+	}
+	kept := min(len(raw), logs.remaining)
+	written, err := logs.writer.Write(raw[:kept])
+	logs.remaining -= written
+	if err != nil {
+		return written, err
+	}
+	if written != kept {
+		return written, io.ErrShortWrite
+	}
+	if kept < len(raw) {
+		logs.truncated = true
+		if _, err := fmt.Fprintln(logs.writer, "\npytest process output truncated"); err != nil {
+			return written, err
+		}
+	}
+	return len(raw), nil
 }
 
 // DecodePytestObservationBundle unpacks a bundle delivered over the trusted

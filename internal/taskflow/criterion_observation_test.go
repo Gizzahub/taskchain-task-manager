@@ -1,6 +1,7 @@
 package taskflow
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"os"
@@ -9,6 +10,20 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestPytestProcessLogsDrainsOverflow(t *testing.T) {
+	var dst bytes.Buffer
+	logs := &pytestProcessLogs{writer: &dst, remaining: 3}
+	for _, part := range []string{"abc", "def", "ghi"} {
+		n, err := logs.Write([]byte(part))
+		if n != len(part) || err != nil {
+			t.Fatalf("write %q = %d, %v", part, n, err)
+		}
+	}
+	if dst.String() != "abc\npytest process output truncated\n" {
+		t.Fatalf("logged %q", dst.String())
+	}
+}
 
 func TestRunPytestCriterionUsesPinnedSnapshot(t *testing.T) {
 	root := t.TempDir()
