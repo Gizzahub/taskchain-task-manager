@@ -72,7 +72,7 @@ func VerifyCriterionEvidence(ctx context.Context, root, board string, target Cri
 		return VerifiedCriterionEvidence{}, err
 	}
 	var result criterionResult
-	if err := decodeCriterionJSON(payload, &result); err != nil {
+	if err := decodeCriterionJSON(payload, &result, true); err != nil {
 		return VerifiedCriterionEvidence{}, fmt.Errorf("decode signed criterion result: %w", err)
 	}
 	if result.Version != 1 || strings.TrimSpace(result.RunID) == "" {
@@ -133,7 +133,7 @@ func criterionPublicKey(raw []byte) (ed25519.PublicKey, error) {
 
 func authenticateCriterionReceipt(raw []byte, key ed25519.PublicKey) ([]byte, error) {
 	var envelope dsseEnvelope
-	if err := decodeCriterionJSON(raw, &envelope); err != nil {
+	if err := decodeCriterionJSON(raw, &envelope, false); err != nil {
 		return nil, fmt.Errorf("decode criterion DSSE envelope: %w", err)
 	}
 	if envelope.PayloadType != criterionEvidenceType || len(envelope.Signatures) != 1 {
@@ -165,7 +165,7 @@ func decodeDSSEBase64(encoded string) ([]byte, error) {
 	return nil, fmt.Errorf("invalid base64")
 }
 
-func decodeCriterionJSON(raw []byte, target any) error {
+func decodeCriterionJSON(raw []byte, target any, rejectUnknown bool) error {
 	if !utf8.Valid(raw) {
 		return fmt.Errorf("criterion evidence JSON must use UTF-8")
 	}
@@ -178,14 +178,16 @@ func decodeCriterionJSON(raw []byte, target any) error {
 		return fmt.Errorf("unexpected data after JSON value")
 	}
 	decoder = json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
+	if rejectUnknown {
+		decoder.DisallowUnknownFields()
+	}
 	return decoder.Decode(target)
 }
 
 // Check for duplicates before typed decoding, including the case-insensitive
 // matches that encoding/json allows for struct fields.
 func checkCriterionJSONValue(decoder *json.Decoder, depth int) error {
-	if depth > 4 {
+	if depth > 128 {
 		return fmt.Errorf("criterion evidence JSON is nested too deeply")
 	}
 	token, err := decoder.Token()

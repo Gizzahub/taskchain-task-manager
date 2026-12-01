@@ -85,6 +85,14 @@ func TestVerifyCriterionEvidence(t *testing.T) {
 		})
 	}
 
+	t.Run("ignore envelope extension", func(t *testing.T) {
+		raw := signCriterionFixture(t, fixtureJSON(t, result), privateKey)
+		receipt := append([]byte(`{"extension":{"nested":{"value":0}},`), raw[1:]...)
+		if verified, err := VerifyCriterionEvidence(ctx, root, "tasks", target, receipt, key); err != nil || !verified.Accepted {
+			t.Fatalf("verified = %#v, %v", verified, err)
+		}
+	})
+
 	t.Run("duplicate status", func(t *testing.T) {
 		payload := bytes.Replace(fixtureJSON(t, result), []byte(`"status":"pass"`), []byte(`"status":"fail","status":"pass"`), 1)
 		receipt := signCriterionFixture(t, payload, privateKey)

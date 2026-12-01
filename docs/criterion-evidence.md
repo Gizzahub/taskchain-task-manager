@@ -27,7 +27,8 @@ code must have no access to the signing key or the signing operation. Report an
 unexecuted criterion as `not-run`, a platform or framework skip as `skipped`,
 and an executed failure as `fail`. Supply the public key using trusted
 configuration outside the candidate source and receipt. The optional DSSE
-`keyid` does not select a trusted key.
+`keyid` does not select a trusted key. Unrecognized DSSE envelope fields are
+ignored. The versioned result payload rejects unrecognized fields.
 
 ## Verification
 
