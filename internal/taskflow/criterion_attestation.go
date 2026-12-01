@@ -129,14 +129,18 @@ func pytestCriterionStatus(observed pytestObservation, junit []byte) (string, er
 }
 
 type pytestSuite struct {
+	XMLName  xml.Name
 	Tests    *int         `xml:"tests,attr"`
 	Failures *int         `xml:"failures,attr"`
 	Errors   *int         `xml:"errors,attr"`
 	Skipped  *int         `xml:"skipped,attr"`
 	Cases    []pytestCase `xml:"testcase"`
+	Props    struct{}     `xml:"properties"`
+	Unknown  []struct{}   `xml:",any"`
 }
 
 type pytestCase struct {
+	XMLName xml.Name
 	Name    string     `xml:"name,attr"`
 	Failure []struct{} `xml:"failure"`
 	Error   []struct{} `xml:"error"`
@@ -151,6 +155,7 @@ func readPytestJUnit(raw []byte) (pytestSuite, error) {
 	var report struct {
 		XMLName xml.Name      `xml:"testsuites"`
 		Suites  []pytestSuite `xml:"testsuite"`
+		Unknown []struct{}    `xml:",any"`
 	}
 	decoder := xml.NewDecoder(bytes.NewReader(raw))
 	if err := decoder.Decode(&report); err != nil {
@@ -165,17 +170,21 @@ func readPytestJUnit(raw []byte) (pytestSuite, error) {
 			return pytestSuite{}, fmt.Errorf("unexpected trailing data in pytest JUnit report")
 		}
 	}
-	if len(report.Suites) != 1 {
+	if report.XMLName.Space != "" || len(report.Unknown) != 0 || len(report.Suites) != 1 {
 		return pytestSuite{}, fmt.Errorf("expected one pytest JUnit suite")
 	}
 	suite := report.Suites[0]
+	if suite.XMLName.Space != "" || len(suite.Unknown) != 0 {
+		return pytestSuite{}, fmt.Errorf("unsupported pytest JUnit suite content")
+	}
 	if suite.Tests == nil || suite.Failures == nil || suite.Errors == nil || suite.Skipped == nil ||
 		*suite.Tests != len(suite.Cases) {
 		return pytestSuite{}, fmt.Errorf("pytest JUnit suite counts are missing or inconsistent")
 	}
 	var failures, errors, skipped int
 	for _, item := range suite.Cases {
-		if item.Name == "" || len(item.Unknown) != 0 || len(item.Failure)+len(item.Error)+len(item.Skipped) > 1 {
+		if item.XMLName.Space != "" || item.Name == "" || len(item.Unknown) != 0 ||
+			len(item.Failure)+len(item.Error)+len(item.Skipped) > 1 {
 			return pytestSuite{}, fmt.Errorf("invalid pytest JUnit test case")
 		}
 		failures += len(item.Failure)
