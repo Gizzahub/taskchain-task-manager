@@ -13,10 +13,12 @@ import (
 	"github.com/Gizzahub/taskchain-task-manager/internal/taskflow"
 )
 
-// ApplyCleanupGroup rechecks the proof, quarantines the exact files, and
-// deletes them only after the bytes still match the pinned source commit.
-// Errors before that deletion restore the original paths. Later errors use
-// the "cleanup committed;" prefix. The git index is not updated.
+// ApplyCleanupGroup rechecks the proof and deletes the exact files only after
+// the bytes still match the pinned source commit. An unadopted board still
+// quarantines inside the worktree. An adopted file-role board locks outside
+// the worktree and renames each file beside itself. Errors before deletion
+// restore the original paths. Later errors use the "cleanup committed;"
+// prefix and do not put the files back. The git index is not updated.
 func ApplyCleanupGroup(ctx context.Context, root, source string, expected CleanupEntry) error {
 	return applyCleanupGroup(ctx, root, source, expected, func() ([]CleanupEntry, error) {
 		return CleanupCandidates(ctx, root, source)
@@ -33,6 +35,13 @@ func ApplyCleanupGroupWithProfile(ctx context.Context, root, source string, prof
 }
 
 func applyCleanupGroup(ctx context.Context, root, source string, expected CleanupEntry, list func() ([]CleanupEntry, error)) error {
+	policy, adopted, err := cleanupAdoption(root)
+	if err != nil {
+		return err
+	}
+	if adopted {
+		return applyCleanupGroupAdopted(ctx, root, source, expected, list, policy)
+	}
 	lock := filepath.Join(root, ".ce-task-cleanup.lock")
 	if err := os.Mkdir(lock, 0o700); err != nil {
 		return fmt.Errorf("cleanup lock unavailable: %w", err)

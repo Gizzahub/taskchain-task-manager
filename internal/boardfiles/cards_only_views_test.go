@@ -124,3 +124,19 @@ func TestCardsOnlyLegacyQuarantineMatchesRuntimeName(t *testing.T) {
 		t.Fatalf("runtime quarantine name not recognized: %s", filepath.Base(dir))
 	}
 }
+
+func TestLegacyStagingNameIsEngineState(t *testing.T) {
+	name := ".ce-task-cleanup-0123456789abcdef-TASK-1"
+	if !legacyEngineName(name) {
+		t.Fatalf("staging name not recognized: %s", name)
+	}
+	for _, rejected := range []string{
+		name + ".md",
+		".ce-task-cleanup-0123456789abcdef",
+		".ce-task-cleanup-0123456789ABCDEF-TASK-1",
+	} {
+		if legacyEngineName(rejected) {
+			t.Fatalf("staging matcher too broad: %s", rejected)
+		}
+	}
+}
