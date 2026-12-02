@@ -296,21 +296,30 @@ func removeAdoptedCleanupDirs(root, tasksDir string, expected CleanupEntry, poli
 }
 
 func removeEmptyCleanupDir(root, rel string) error {
-	if err := contained(root, rel, true); err != nil {
-		return fmt.Errorf("cleanup committed; directory cleanup: %w", err)
+	rel = filepath.ToSlash(rel)
+	if filepath.IsAbs(rel) || rel == "." || filepath.Clean(rel) != rel {
+		return fmt.Errorf("cleanup committed; directory cleanup: unsafe cleanup path: %s", rel)
 	}
-	full := filepath.Join(root, filepath.FromSlash(rel))
-	info, err := os.Lstat(full)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+	current := root
+	for _, part := range strings.Split(rel, "/") {
+		if part == "" || part == ".." {
+			return fmt.Errorf("cleanup committed; directory cleanup: unsafe cleanup path: %s", rel)
+		}
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("cleanup committed; directory cleanup %s: %w", rel, err)
+		}
+		// A symlink or non-directory stays. Following it would remove a
+		// target outside this path, and it is not an IO failure.
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return nil
+		}
 	}
-	if err != nil {
-		return fmt.Errorf("cleanup committed; directory cleanup %s: %w", rel, err)
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-		return nil
-	}
-	if err := os.Remove(full); err != nil {
+	if err := os.Remove(current); err != nil {
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, syscall.EEXIST) {
 			return nil
 		}
