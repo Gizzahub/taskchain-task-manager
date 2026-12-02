@@ -60,6 +60,9 @@ func LintWithPolicy(root string, policy boardpolicy.Policy) (*LintReport, error)
 				Path: filepath.ToSlash(filepath.Join(tasksDir, finding.Path)), Detail: finding.Detail,
 			})
 		}
+		if err := addResidueLint(root, tasksDir, policy, report); err != nil {
+			return nil, err
+		}
 		return report, nil
 	}
 	live, err := FindCardsWithPolicy(root, true, policy)
@@ -80,6 +83,9 @@ func LintWithPolicy(root string, policy boardpolicy.Policy) (*LintReport, error)
 	// shape check would label declared modules and evidence as unknown, so it
 	// is replaced rather than combined for opted-in boards.
 	report.Structure = nil
+	if err := addResidueLint(root, tasksDir, policy, report); err != nil {
+		return nil, err
+	}
 	report.Clean = len(report.Strays) == 0 && len(report.Structure) == 0 &&
 		len(report.IDParity) == 0
 	return report, nil

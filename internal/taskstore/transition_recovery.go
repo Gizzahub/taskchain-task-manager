@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/cardpath"
@@ -94,7 +95,8 @@ func finishTransition(r *os.Root, j transitionJournal, rec transitionRecord, req
 	}
 	// Recheck both files immediately before deleting the original. External
 	// editors do not honor the lock; changed bytes must never be discarded.
-	if _, err := policyForJournal(r, j); err != nil {
+	policy, err := policyForJournal(r, j)
+	if err != nil {
 		return TransitionResult{}, err
 	}
 	targetExists, err = matchingTransitionFile(r, rec.Target, rec.Patched, rec.Mode)
@@ -108,12 +110,16 @@ func finishTransition(r *os.Root, j transitionJournal, rec transitionRecord, req
 	if err != nil {
 		return TransitionResult{}, err
 	}
+	var warnings []BoardWarning
 	if sourceExists {
 		if err := r.Remove(rec.Source); err != nil {
 			return TransitionResult{}, err
 		}
 		if err := syncRelocationDirectory(r, filepath.Dir(rec.Source)); err != nil {
 			return TransitionResult{}, err
+		}
+		if policy.FileRolesEnabled() {
+			warnings = pruneEmptyParents(r, path.Dir(filepath.ToSlash(rec.Source)), policy)
 		}
 	}
 	if step != nil {
@@ -137,7 +143,9 @@ func finishTransition(r *os.Root, j transitionJournal, rec transitionRecord, req
 			return TransitionResult{}, err
 		}
 	}
-	return transitionResult(rec), nil
+	result := transitionResult(rec)
+	result.Warnings = warnings
+	return result, nil
 }
 
 func matchingTransitionFile(r *os.Root, path string, want []byte, mode uint32) (bool, error) {

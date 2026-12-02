@@ -18,6 +18,7 @@ type RelocationResult struct {
 	Target    string                   `json:"target"`
 	Status    outputvocab.ResultStatus `json:"status"`
 	Changed   bool                     `json:"changed"`
+	Warnings  []BoardWarning           `json:"warnings,omitempty"`
 }
 
 func Relocate(dir string, req RelocationRequest, adopt bool) (RelocationResult, error) {
@@ -108,7 +109,8 @@ func relocateWithStep(dir string, req RelocationRequest, adopt, recoverOnly bool
 
 func (s *relocationSession) finishRelocation(rec relocationRecord, req RelocationRequest, step func(string) error) (RelocationResult, error) {
 	authorize := func() error { return s.verifyPendingRelocation(rec, req) }
-	if err := relocateFiles(s.root, rec.Source, rec.Target, rec.Original, rec.Patched, rec.Mode, authorize, step); err != nil {
+	warnings, err := relocateFiles(s.root, rec.Source, rec.Target, rec.Original, rec.Patched, rec.Mode, authorize, step)
+	if err != nil {
 		return RelocationResult{}, err
 	}
 	if err := authorize(); err != nil {
@@ -138,5 +140,7 @@ func (s *relocationSession) finishRelocation(rec relocationRecord, req Relocatio
 	if err := s.clearRelocation(req); err != nil {
 		return RelocationResult{}, err
 	}
-	return relocationResult(rec), nil
+	result := relocationResult(rec)
+	result.Warnings = warnings
+	return result, nil
 }

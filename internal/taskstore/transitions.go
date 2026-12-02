@@ -25,6 +25,7 @@ type TransitionResult struct {
 	To        string                   `json:"to"`
 	Path      string                   `json:"path"`
 	Status    outputvocab.ResultStatus `json:"status"`
+	Warnings  []BoardWarning           `json:"warnings,omitempty"`
 }
 
 type transitionRecord struct {

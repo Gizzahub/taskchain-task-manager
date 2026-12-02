@@ -14,27 +14,27 @@ import (
 // writer. The caller must hold board/common locks, persist a pending record and
 // provide an authority check that verifies that exact record before mutation.
 // A matching target is accepted only for recovery of that recorded operation.
-func relocateFiles(r *os.Root, source, target string, original, patched []byte, mode uint32, authorize func() error, step func(string) error) error {
+func relocateFiles(r *os.Root, source, target string, original, patched []byte, mode uint32, authorize func() error, step func(string) error) ([]BoardWarning, error) {
 	if authorize == nil || source == target || len(original) == 0 || len(patched) == 0 || len(original) > maxCardBytes || len(patched) > maxCardBytes || mode == 0 || mode&^0777 != 0 {
-		return errors.New("invalid journaled relocation filesystem request")
+		return nil, errors.New("invalid journaled relocation filesystem request")
 	}
 	if err := authorize(); err != nil {
-		return err
+		return nil, err
 	}
 	sourceExists, err := matchingRelocationFile(r, source, original, mode)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	targetExists, err := matchingRelocationFile(r, target, patched, mode)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !sourceExists && !targetExists {
-		return errors.New("relocation source and target are both absent")
+		return nil, errors.New("relocation source and target are both absent")
 	}
 	if !targetExists {
 		if err := relocationParents(r, target, true); err != nil {
-			return err
+			return nil, err
 		}
 		name, err := stageWith(r, patched, func(f *os.File, raw []byte) error {
 			n, err := f.Write(raw)
@@ -50,51 +50,56 @@ func relocateFiles(r *os.Root, source, target string, original, patched []byte, 
 			return f.Sync()
 		})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := storageStep(step, "after-stage"); err != nil {
-			return errors.Join(err, r.Remove(name))
+			return nil, errors.Join(err, r.Remove(name))
 		}
 		if err := authorize(); err != nil {
-			return errors.Join(err, r.Remove(name))
+			return nil, errors.Join(err, r.Remove(name))
 		}
 		if err := relocationParents(r, target, false); err != nil {
-			return errors.Join(err, r.Remove(name))
+			return nil, errors.Join(err, r.Remove(name))
 		}
 		// Link refuses any existing target, including one created after preflight.
 		if err := r.Link(name, target); err != nil {
-			return errors.Join(err, r.Remove(name))
+			return nil, errors.Join(err, r.Remove(name))
 		}
 		if err := errors.Join(r.Remove(name), syncRelocationDirectory(r, path.Dir(target)), syncRoot(r)); err != nil {
-			return err
+			return nil, err
 		}
 		if err := storageStep(step, "after-target"); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	if err := authorize(); err != nil {
-		return err
+		return nil, err
 	}
 	targetExists, err = matchingRelocationFile(r, target, patched, mode)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !targetExists {
-		return errors.New("published relocation target disappeared")
+		return nil, errors.New("published relocation target disappeared")
 	}
 	sourceExists, err = matchingRelocationFile(r, source, original, mode)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var warnings []BoardWarning
 	if sourceExists {
 		if err := r.Remove(source); err != nil {
-			return err
+			return nil, err
 		}
 		if err := syncRelocationDirectory(r, path.Dir(source)); err != nil {
-			return err
+			return nil, err
 		}
+		warnings = pruneIfAdopted(r, path.Dir(source))
 	}
-	return storageStep(step, "after-source")
+	if err := storageStep(step, "after-source"); err != nil {
+		return warnings, err
+	}
+	return warnings, nil
 }
 
 func matchingRelocationFile(r *os.Root, name string, raw []byte, mode uint32) (bool, error) {

@@ -63,7 +63,7 @@ func fileRoleStructureResults(root, tasksDir string, policy boardpolicy.Policy) 
 		result.addWarning("structure", finding.Detail)
 		results = append(results, result)
 	}
-	return results, nil
+	return addResidueValidation(root, tasksDir, policy, results)
 }
 
 // RenderValidatePolicyTree validates an opted-in board with the caller-selected

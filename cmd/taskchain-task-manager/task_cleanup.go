@@ -14,7 +14,7 @@ import (
 )
 
 func taskCleanup(ctx context.Context, args []string, out io.Writer) error {
-	apply, all, asJSON := false, false, false
+	apply, all, asJSON, residue := false, false, false, false
 	var selected []string
 	for _, arg := range args {
 		switch {
@@ -27,12 +27,20 @@ func taskCleanup(ctx context.Context, args []string, out io.Writer) error {
 			asJSON = true
 		case arg == "--all":
 			all = true
+		case arg == "--residue":
+			residue = true
 		default:
 			if strings.HasPrefix(arg, "-") {
 				return fmt.Errorf("unknown flag: %s", arg)
 			}
 			selected = append(selected, arg)
 		}
+	}
+	if residue {
+		if all || len(selected) != 0 {
+			return fmt.Errorf("choose --residue or explicit cards")
+		}
+		return taskCleanupResidue(ctx, apply, asJSON, out)
 	}
 	if apply && !all && len(selected) == 0 {
 		return fmt.Errorf("cleanup --apply requires explicit card IDs/paths or --all")
@@ -162,13 +170,14 @@ func cleanupAliases(id, path string) []string {
 	return []string{id, path, base, strings.TrimSuffix(base, filepath.Ext(base))}
 }
 
-const cleanupHelp = `Usage: taskchain-task-manager task cleanup [id|path...] [--apply] [--all] [--json]
+const cleanupHelp = `Usage: taskchain-task-manager task cleanup [id|path...] [--apply] [--all] [--residue] [--json]
 
-Preview removal of finalized cards by default. --apply deletes the selected cards and their owned artefacts after they match the configured source tip.
+Preview removal of finalized cards by default. --apply deletes the selected cards and their owned artefacts after they match the configured source tip. --residue previews empty directories and zero-byte .gitkeep files; with --apply it removes them only on an adopted file-role board.
 
 Options:
-  --apply     Delete the selected removable groups
+  --apply     Delete the selected removable groups, or residue when --residue is set
   --all       Select every finalized group
+  --residue   Select empty directories and zero-byte .gitkeep files
   --json      Machine-readable output
   --help, -h  Show this help
 `

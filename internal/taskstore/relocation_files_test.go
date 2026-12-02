@@ -13,7 +13,7 @@ func TestRelocationFilesRecovery(t *testing.T) {
 		t.Run(point, func(t *testing.T) {
 			r, dir := relocationFileFixture(t)
 			stop := errors.New("interrupted")
-			err := relocateFiles(r, "module/plan/category/card.md", "module/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error { return nil }, func(p string) error {
+			_, err := relocateFiles(r, "module/plan/category/card.md", "module/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error { return nil }, func(p string) error {
 				if p == point {
 					return stop
 				}
@@ -23,7 +23,7 @@ func TestRelocationFilesRecovery(t *testing.T) {
 				t.Fatalf("interruption: %v", err)
 			}
 			for i := 0; i < 2; i++ {
-				if err := relocateFiles(r, "module/plan/category/card.md", "module/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error { return nil }, nil); err != nil {
+				if _, err := relocateFiles(r, "module/plan/category/card.md", "module/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error { return nil }, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -44,7 +44,7 @@ func TestRelocationFilesPreserveConflicts(t *testing.T) {
 		t.Run(conflict, func(t *testing.T) {
 			r, dir := relocationFileFixture(t)
 			authorized := true
-			err := relocateFiles(r, "module/plan/category/card.md", "module/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error {
+			_, err := relocateFiles(r, "module/plan/category/card.md", "module/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error {
 				if !authorized {
 					return errors.New("authority changed")
 				}
@@ -92,7 +92,7 @@ func TestRelocationFilesRejectAncestorSymlink(t *testing.T) {
 	if err := os.Symlink("module", filepath.Join(dir, "alias")); err != nil {
 		t.Fatal(err)
 	}
-	if err := relocateFiles(r, "alias/plan/category/card.md", "alias/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error { return nil }, nil); err == nil {
+	if _, err := relocateFiles(r, "alias/plan/category/card.md", "alias/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error { return nil }, nil); err == nil {
 		t.Fatal("intermediate symlink accepted")
 	}
 	if _, err := r.Lstat("module/plan/category/card.md"); err != nil {

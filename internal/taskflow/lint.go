@@ -564,6 +564,10 @@ func renderLintNext(w io.Writer, report *LintReport) {
 		fmt.Fprintf(w, "  %d. file unknown-dir and root cards into a zone\n", step)
 		step++
 	}
+	if reportRecommendsResidue(report) {
+		fmt.Fprintf(w, "  %d. remove empty board directories and .gitkeep files: `%s`\n", step, ResidueCleanupCommand)
+		step++
+	}
 	fmt.Fprintf(w, "  %d. re-run `ce task lint` until it reports CLEAN\n", step)
 }
 

@@ -172,7 +172,7 @@ func TestSharedInitializingNamespaceBlocksBoardSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := Recover(b, transition)
-	if err != nil || got != want {
+	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("completed replay after initialization = %+v, %v", got, err)
 	}
 }

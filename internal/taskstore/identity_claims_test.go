@@ -3,6 +3,7 @@ package taskstore
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -63,7 +64,7 @@ func TestFilesystemAliasTransitionPreservesCardBytes(t *testing.T) {
 		t.Fatal("transition rewrote card identity")
 	}
 	replay, err := Transition(root, transition)
-	if err != nil || replay != result {
+	if err != nil || !reflect.DeepEqual(replay, result) {
 		t.Fatalf("replay=%#v err=%v", replay, err)
 	}
 	transition.ID = "TASK-01"

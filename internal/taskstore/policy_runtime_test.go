@@ -126,7 +126,7 @@ func TestLegacyCompletedReplaySurvivesBoundGraph(t *testing.T) {
 	before := boardBytes(t, dir)
 	for _, replay := range []func(string, TransitionRequest) (TransitionResult, error){Transition, Recover} {
 		got, err := replay(dir, req)
-		if err != nil || got != want {
+		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("replay=%+v err=%v", got, err)
 		}
 	}

@@ -16,6 +16,7 @@ type ArchiveResult struct {
 	Status             outputvocab.ResultStatus     `json:"status"`
 	Operation          outputvocab.ArchiveOperation `json:"operation"`
 	CompletionEligible bool                         `json:"completionEligible"`
+	Warnings           []BoardWarning               `json:"warnings,omitempty"`
 }
 
 func Archive(dir string, req ArchiveRequest, adopt bool) (ArchiveResult, error) {
@@ -115,7 +116,8 @@ func archiveWithStep(dir string, req ArchiveRequest, adopt, recoverOnly bool, st
 
 func (s *archiveSession) finishArchive(rec archiveRecord, req ArchiveRequest, step func(string) error) (ArchiveResult, error) {
 	authorize := func() error { return s.verifyPendingArchive(rec, req) }
-	if err := relocateFiles(s.root, rec.Source, rec.Target, rec.Original, rec.Patched, rec.Mode, authorize, step); err != nil {
+	warnings, err := relocateFiles(s.root, rec.Source, rec.Target, rec.Original, rec.Patched, rec.Mode, authorize, step)
+	if err != nil {
 		return ArchiveResult{}, err
 	}
 	if err := authorize(); err != nil {
@@ -145,5 +147,10 @@ func (s *archiveSession) finishArchive(rec archiveRecord, req ArchiveRequest, st
 	if err := s.clearArchive(req); err != nil {
 		return ArchiveResult{}, err
 	}
-	return archiveResult(rec)
+	result, err := archiveResult(rec)
+	if err != nil {
+		return ArchiveResult{}, err
+	}
+	result.Warnings = warnings
+	return result, nil
 }
