@@ -77,7 +77,7 @@ func archiveWithStep(dir string, req ArchiveRequest, adopt, recoverOnly bool, st
 	if recoverOnly {
 		return result, errors.New("matching archive not found; recovery never starts an operation")
 	}
-	if err := admitFreshBoard(s.root); err != nil {
+	if err := admitBoardFiles(s.root, s.policy); err != nil {
 		return result, err
 	}
 	rec, err := s.prepareArchive(req)

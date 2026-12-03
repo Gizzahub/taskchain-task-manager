@@ -41,6 +41,11 @@ func TestRelocationWriterRecoveryAndGates(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "stop at "+point) {
 				t.Fatalf("boundary not reached: %v", err)
 			}
+			if point == "after-relocation-empty-journal" || point == "after-relocation-common-protocol" {
+				if _, err := List(dir); err == nil || !strings.Contains(err.Error(), "relocation adoption is incomplete") {
+					t.Fatalf("ordinary access did not reject incomplete relocation adoption: %v", err)
+				}
+			}
 			if point == "after-relocation-journal" || point == "after-stage" || point == "after-target" || point == "after-source" {
 				assertRepairPendingGates(t, dir, req.repairIdentity())
 				if _, err := RepairStatus(dir, req.repairIdentity(), true); err == nil {
