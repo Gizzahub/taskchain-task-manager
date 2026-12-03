@@ -20,6 +20,10 @@ func ActiveBoardPolicy(root string) (boardpolicy.Policy, error) {
 	if err != nil {
 		return boardpolicy.Policy{}, err
 	}
+	return activeBoardPolicyAt(root, tasksDir)
+}
+
+func activeBoardPolicyAt(root, tasksDir string) (boardpolicy.Policy, error) {
 	board := filepath.Join(root, tasksDir)
 	if _, err := os.Lstat(board); errors.Is(err, fs.ErrNotExist) {
 		return boardpolicy.Default(), nil

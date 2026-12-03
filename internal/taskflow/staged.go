@@ -97,23 +97,23 @@ func ValidateStaged(ctx context.Context, root, snapshot string) (findings, warni
 	if err := CheckConfigYAML(snapshot); err != nil {
 		return nil, nil, err
 	}
-	policy, err := ActiveBoardPolicy(root)
+	policy, err := activeBoardPolicyAt(root, TasksDir)
 	if err != nil {
 		return nil, nil, err
 	}
-	results, _, err := ValidateAllIn(ctx, snapshot, "tasks", cardCheck{skipVacuousProbe: true})
+	results, _, err := ValidateAllIn(ctx, snapshot, TasksDir, cardCheck{skipVacuousProbe: true})
 	if err != nil {
 		return nil, nil, err
 	}
 	if policy.FileRolesEnabled() {
 		// An index that staged no tasks tree has no snapshot bytes to classify.
 		// A present tree, including a symlink, stays the scanner's decision.
-		_, statErr := os.Lstat(filepath.Join(snapshot, "tasks"))
+		_, statErr := os.Lstat(filepath.Join(snapshot, TasksDir))
 		if statErr != nil && !os.IsNotExist(statErr) {
 			return nil, nil, statErr
 		}
 		if statErr == nil {
-			structure, scanErr := fileRoleStructureResults(snapshot, "tasks", policy)
+			structure, scanErr := fileRoleStructureResults(snapshot, TasksDir, policy)
 			if scanErr != nil {
 				return nil, nil, scanErr
 			}

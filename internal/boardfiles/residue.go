@@ -92,7 +92,8 @@ func ResidueRoot(r *os.Root, policy boardpolicy.Policy) (ResidueList, error) {
 			return ResidueList{}, err
 		}
 		for _, finding := range scan.Findings {
-			if finding.Detail == "file has no declared task-board role" {
+			switch finding.Detail {
+			case findingUndeclaredFile, findingNonMarkdownCard:
 				flagged[finding.Path] = true
 			}
 		}

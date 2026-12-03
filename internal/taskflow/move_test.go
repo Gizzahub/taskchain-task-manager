@@ -17,9 +17,7 @@ func initBoardForTest(t *testing.T, files map[string]string) string {
 			t.Fatal(err)
 		}
 	}
-	if err := writeFileForTest(root, filepath.Join(".git", "HEAD"), []byte("ref: refs/heads/master\n")); err != nil {
-		t.Fatal(err)
-	}
+	gitInitForTest(t, root)
 	return root
 }
 

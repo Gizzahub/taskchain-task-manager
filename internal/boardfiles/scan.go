@@ -18,6 +18,11 @@ import (
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardstate"
 )
 
+const (
+	findingNonMarkdownCard = "card locations permit Markdown cards only"
+	findingUndeclaredFile  = "file has no declared task-board role"
+)
+
 // Finding is one file-tree shape which is not assigned a declared role.
 // Path is relative to the task directory and always uses slash separators.
 type Finding struct {
@@ -135,10 +140,10 @@ func ScanRoot(r *os.Root, policy boardpolicy.Policy) (Result, error) {
 				}
 				return nil
 			}
-			result.Findings = append(result.Findings, Finding{Path: rel, Detail: "card locations permit Markdown cards only"})
+			result.Findings = append(result.Findings, Finding{Path: rel, Detail: findingNonMarkdownCard})
 			return nil
 		}
-		result.Findings = append(result.Findings, Finding{Path: rel, Detail: "file has no declared task-board role"})
+		result.Findings = append(result.Findings, Finding{Path: rel, Detail: findingUndeclaredFile})
 		return nil
 	})
 	if err != nil {
