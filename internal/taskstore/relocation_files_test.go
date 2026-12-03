@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 )
 
 func TestRelocationFilesRecovery(t *testing.T) {
@@ -12,8 +14,9 @@ func TestRelocationFilesRecovery(t *testing.T) {
 	for _, point := range []string{"after-stage", "after-target", "after-source"} {
 		t.Run(point, func(t *testing.T) {
 			r, dir := relocationFileFixture(t)
+			policy := writerRolePolicy(t, 5)
 			stop := errors.New("interrupted")
-			_, err := relocateFiles(r, "module/plan/category/card.md", "module/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error { return nil }, func(p string) error {
+			_, err := relocateFiles(r, policy, "module/plan/category/card.md", "module/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error { return nil }, func(p string) error {
 				if p == point {
 					return stop
 				}
@@ -23,12 +26,12 @@ func TestRelocationFilesRecovery(t *testing.T) {
 				t.Fatalf("interruption: %v", err)
 			}
 			for i := 0; i < 2; i++ {
-				if _, err := relocateFiles(r, "module/plan/category/card.md", "module/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error { return nil }, nil); err != nil {
+				if _, err := relocateFiles(r, policy, "module/plan/category/card.md", "module/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error { return nil }, nil); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if _, err := r.Lstat("module/plan/category/card.md"); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("source still present: %v", err)
+			if _, err := r.Lstat("module/plan/category"); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("empty source directory still present: %v", err)
 			}
 			raw, err := os.ReadFile(filepath.Join(dir, "module/todo/category/card.md"))
 			if err != nil || string(raw) != "patched" {
@@ -44,7 +47,7 @@ func TestRelocationFilesPreserveConflicts(t *testing.T) {
 		t.Run(conflict, func(t *testing.T) {
 			r, dir := relocationFileFixture(t)
 			authorized := true
-			_, err := relocateFiles(r, "module/plan/category/card.md", "module/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error {
+			_, err := relocateFiles(r, boardpolicy.Default(), "module/plan/category/card.md", "module/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error {
 				if !authorized {
 					return errors.New("authority changed")
 				}
@@ -92,7 +95,7 @@ func TestRelocationFilesRejectAncestorSymlink(t *testing.T) {
 	if err := os.Symlink("module", filepath.Join(dir, "alias")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := relocateFiles(r, "alias/plan/category/card.md", "alias/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error { return nil }, nil); err == nil {
+	if _, err := relocateFiles(r, boardpolicy.Default(), "alias/plan/category/card.md", "alias/todo/category/card.md", []byte("original"), []byte("patched"), 0o640, func() error { return nil }, nil); err == nil {
 		t.Fatal("intermediate symlink accepted")
 	}
 	if _, err := r.Lstat("module/plan/category/card.md"); err != nil {

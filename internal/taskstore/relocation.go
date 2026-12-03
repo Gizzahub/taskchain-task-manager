@@ -109,7 +109,7 @@ func relocateWithStep(dir string, req RelocationRequest, adopt, recoverOnly bool
 
 func (s *relocationSession) finishRelocation(rec relocationRecord, req RelocationRequest, step func(string) error) (RelocationResult, error) {
 	authorize := func() error { return s.verifyPendingRelocation(rec, req) }
-	warnings, err := relocateFiles(s.root, rec.Source, rec.Target, rec.Original, rec.Patched, rec.Mode, authorize, step)
+	warnings, err := relocateFiles(s.root, s.policy, rec.Source, rec.Target, rec.Original, rec.Patched, rec.Mode, authorize, step)
 	if err != nil {
 		return RelocationResult{}, err
 	}

@@ -116,7 +116,7 @@ func archiveWithStep(dir string, req ArchiveRequest, adopt, recoverOnly bool, st
 
 func (s *archiveSession) finishArchive(rec archiveRecord, req ArchiveRequest, step func(string) error) (ArchiveResult, error) {
 	authorize := func() error { return s.verifyPendingArchive(rec, req) }
-	warnings, err := relocateFiles(s.root, rec.Source, rec.Target, rec.Original, rec.Patched, rec.Mode, authorize, step)
+	warnings, err := relocateFiles(s.root, s.policy, rec.Source, rec.Target, rec.Original, rec.Patched, rec.Mode, authorize, step)
 	if err != nil {
 		return ArchiveResult{}, err
 	}

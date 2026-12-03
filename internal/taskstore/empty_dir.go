@@ -12,21 +12,6 @@ import (
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 )
 
-// pruneIfAdopted removes empty parents of a removed card when file roles are
-// enabled. Policy or directory failures become warnings. The card write is
-// already committed and is not rolled back. A disabled policy leaves
-// directories unchanged.
-func pruneIfAdopted(r *os.Root, dir string) []BoardWarning {
-	policy, err := policyForBoard(r)
-	if err != nil {
-		return []BoardWarning{{Path: dir, Cause: "board policy unavailable; empty directories were left: " + err.Error()}}
-	}
-	if !policy.FileRolesEnabled() {
-		return nil
-	}
-	return pruneEmptyParents(r, dir, policy)
-}
-
 // pruneEmptyParents removes dir and then each empty ancestor, stopping at the
 // board root. A nonempty directory stays. Symlinks are not removed.
 func pruneEmptyParents(r *os.Root, dir string, policy boardpolicy.Policy) []BoardWarning {

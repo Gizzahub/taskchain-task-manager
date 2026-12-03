@@ -8,13 +8,16 @@ import (
 	"os"
 	"path"
 	"strings"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 )
 
 // relocateFiles is the filesystem phase of a journaled relocation, not a public
 // writer. The caller must hold board/common locks, persist a pending record and
 // provide an authority check that verifies that exact record before mutation.
+// The bound policy controls empty-directory cleanup after source removal.
 // A matching target is accepted only for recovery of that recorded operation.
-func relocateFiles(r *os.Root, source, target string, original, patched []byte, mode uint32, authorize func() error, step func(string) error) ([]BoardWarning, error) {
+func relocateFiles(r *os.Root, policy boardpolicy.Policy, source, target string, original, patched []byte, mode uint32, authorize func() error, step func(string) error) ([]BoardWarning, error) {
 	if authorize == nil || source == target || len(original) == 0 || len(patched) == 0 || len(original) > maxCardBytes || len(patched) > maxCardBytes || mode == 0 || mode&^0777 != 0 {
 		return nil, errors.New("invalid journaled relocation filesystem request")
 	}
@@ -94,7 +97,9 @@ func relocateFiles(r *os.Root, source, target string, original, patched []byte, 
 		if err := syncRelocationDirectory(r, path.Dir(source)); err != nil {
 			return nil, err
 		}
-		warnings = pruneIfAdopted(r, path.Dir(source))
+		if policy.FileRolesEnabled() {
+			warnings = pruneEmptyParents(r, path.Dir(source), policy)
+		}
 	}
 	if err := storageStep(step, "after-source"); err != nil {
 		return warnings, err
