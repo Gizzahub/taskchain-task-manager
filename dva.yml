@@ -1,0 +1,14 @@
+ci:
+  profiles:
+    full:
+      description: Product lint, race tests, and CLI build
+      timeout: 45m
+      steps:
+        - name: lint
+          run: make lint
+        - name: race-tests
+          run: make test
+          depends_on: [lint]
+        - name: build
+          run: make build
+          depends_on: [race-tests]

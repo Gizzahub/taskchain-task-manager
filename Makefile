@@ -19,7 +19,8 @@ lint:
 	GOWORK=off go vet -mod=readonly ./...
 	test -z "$$(gofmt -l cmd internal)"
 
-check: lint test build
+check:
+	dva ci full
 
 # CE 참조 동작(고정 커밋)에 대해 fixture를 재검증한다. 하나라도 미세차면 실패한다.
 parity-ce:

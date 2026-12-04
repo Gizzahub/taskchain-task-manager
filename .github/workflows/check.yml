@@ -7,7 +7,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -18,4 +18,15 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
-      - run: make check
+      - name: Install pinned DVA
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --silent --show-error --location --output dva_linux_amd64.tar.gz \
+            https://github.com/ScriptonBasestar/dva/releases/download/v0.4.4/dva_linux_amd64.tar.gz
+          printf '%s\n' 'd26fa2511edbfbd3a67c88f33e6180ab29fff5d8b8cf9e7e857d73d4f7d35f66  dva_linux_amd64.tar.gz' | sha256sum --check
+          mkdir dva-bin
+          tar -xzf dva_linux_amd64.tar.gz -C dva-bin dva
+          test -x dva-bin/dva
+          printf '%s\n' "$PWD/dva-bin" >> "$GITHUB_PATH"
+      - run: dva ci full
