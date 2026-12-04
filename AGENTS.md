@@ -1,5 +1,7 @@
 # Contributor guidance
 
+Use [SOUL.yaml](SOUL.yaml) for product design decisions.
+
 This repository contains the public product, not private planning or live task data.
 Use synthetic examples and tests. Keep private paths, credentials and boards out.
 
