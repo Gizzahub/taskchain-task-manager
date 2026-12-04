@@ -52,6 +52,41 @@ status and exits nonzero. Invalid signatures and mismatched evidence are rejecte
 with a diagnostic on stderr. Any later board transition remains the caller's
 responsibility.
 
+## Execution record
+
+`task criterion-bind` accepts one execution record that a runner already
+produced for one unchecked machine criterion. It does not run a command, does
+not require a signing key, and does not change the card. Supply the expected
+repository, runner, platform, commit, card, and digest independently of the
+file. Signing remains the path for a signed result exchange.
+
+The record is version 1 JSON. It repeats the plan's repository, commit, tree,
+card ID, criterion digest, runner, and platform, and adds `runId`, `finished`
+(RFC3339), `worktree` (`clean` or `dirty`), `executed`, `exitCode` (a number or
+null), and `disposition` (`not-run`, `skipped`, or empty). A caller-supplied
+status is not a field.
+
+The product derives the status. An unexecuted record with a null exit and
+disposition `not-run` or `skipped` keeps that status. An executed record with
+an empty disposition is `pass` only when the exit code is 0, and `fail`
+otherwise. Any other combination is rejected. A record is also rejected when
+its commit, tree, card, or digest does not identify the named unchecked
+criterion, when `finished` is not strictly after that commit, or when the
+worktree was dirty. Those checks reuse the snapshot commit identity and the
+gate evidence time and worktree rule. They do not accept a gate receipt and
+do not re-execute checked bindings.
+
+Only an accepted pass exits zero. A matching failure, skip, or unexecuted
+result prints its status and exits nonzero. A later board transition remains
+the caller's responsibility.
+
+```sh
+taskchain-task-manager task criterion-bind \
+  --record execution.json \
+  --repository example/project --runner example-ci --platform linux/arm64 \
+  --commit "$commit" --card TASK-007 --digest "$digest"
+```
+
 ## Publishing a pytest result
 
 Use an approved workflow that selects the criterion from the pinned checkout
