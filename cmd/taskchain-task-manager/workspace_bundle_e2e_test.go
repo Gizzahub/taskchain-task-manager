@@ -50,22 +50,7 @@ func TestWorkspaceBundleRunsFromUnrelatedCWD(t *testing.T) {
 	}
 	fixtureBefore := workspaceBundleDigest(t, workspaceRoot)
 
-	binDir := filepath.Join(root, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	binary := filepath.Join(binDir, "taskchain-task-manager")
-	buildCtx, cancelBuild := context.WithTimeout(context.Background(), workspaceBundleBuildTimeout)
-	defer cancelBuild()
-	build := exec.CommandContext(buildCtx, "go", "build", "-mod=readonly", "-o", binary, "./cmd/taskchain-task-manager")
-	build.Dir = repoRoot
-	build.Env = append(os.Environ(), "GOWORK=off")
-	if output, err := build.CombinedOutput(); err != nil {
-		if errors.Is(buildCtx.Err(), context.DeadlineExceeded) {
-			t.Fatalf("build CLI timed out after %s", workspaceBundleBuildTimeout)
-		}
-		t.Fatalf("build CLI: %v\n%s", err, output)
-	}
+	binDir := buildFixtureCLI(t, repoRoot, root)
 
 	unrelated := filepath.Join(root, "unrelated")
 	if err := os.Mkdir(unrelated, 0o755); err != nil {
@@ -111,6 +96,27 @@ func TestWorkspaceBundleRunsFromUnrelatedCWD(t *testing.T) {
 	if after := workspaceBundleDigest(t, copiedBundle); after != copiedBundleDigest {
 		t.Fatal("copied installed skill bundle changed")
 	}
+}
+
+func buildFixtureCLI(t *testing.T, repoRoot, root string) string {
+	t.Helper()
+	binDir := filepath.Join(root, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(binDir, "taskchain-task-manager")
+	buildCtx, cancelBuild := context.WithTimeout(context.Background(), workspaceBundleBuildTimeout)
+	defer cancelBuild()
+	build := exec.CommandContext(buildCtx, "go", "build", "-mod=readonly", "-o", binary, "./cmd/taskchain-task-manager")
+	build.Dir = repoRoot
+	build.Env = append(os.Environ(), "GOWORK=off")
+	if output, err := build.CombinedOutput(); err != nil {
+		if errors.Is(buildCtx.Err(), context.DeadlineExceeded) {
+			t.Fatalf("build CLI timed out after %s", workspaceBundleBuildTimeout)
+		}
+		t.Fatalf("build CLI: %v\n%s", err, output)
+	}
+	return binDir
 }
 
 func runWorkspaceBundleCLI(t *testing.T, cwd string, args ...string) (int, []byte, []byte) {
