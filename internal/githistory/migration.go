@@ -17,6 +17,7 @@ import (
 
 // Migration is a proposal against one immutable snapshot, never a reservation.
 type Migration struct {
+	Patch            string      `json:"patch,omitempty"`
 	ReservationFloor *uint64     `json:"reservationFloor,omitempty"`
 	Identities       []Identity  `json:"identities"`
 	Ref              Ref         `json:"ref"`
@@ -27,10 +28,11 @@ type Migration struct {
 
 // Identity records the stable legacy spelling, current owner and proposed ID.
 type Identity struct {
-	Path    string `json:"path"`
-	Legacy  string `json:"legacy,omitempty"`
-	Current string `json:"current"`
-	Planned string `json:"planned"`
+	PlannedPath string `json:"plannedPath,omitempty"`
+	Path        string `json:"path"`
+	Legacy      string `json:"legacy,omitempty"`
+	Current     string `json:"current"`
+	Planned     string `json:"planned"`
 }
 
 // Resolve accepts either spelling before and after migration.
@@ -59,6 +61,7 @@ type Reference struct {
 	TargetKind string `json:"targetKind"`
 }
 type migrationCard struct {
+	raw                      []byte
 	path, id, prefix, legacy string
 	links                    map[string][]string
 }
@@ -70,6 +73,10 @@ func PlanMigration(ctx context.Context, repo, board, ref string, history Report)
 }
 
 func PlanWithReservations(ctx context.Context, repo, board, ref string, history Report, useCE bool) (*Migration, error) {
+	return PlanWithPatch(ctx, repo, board, ref, history, useCE, false)
+}
+
+func PlanWithPatch(ctx context.Context, repo, board, ref string, history Report, useCE, patch bool) (*Migration, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	var selected Ref
@@ -151,6 +158,9 @@ func PlanWithReservations(ctx context.Context, repo, board, ref string, history 
 			return fmt.Errorf("%s: %w", c.path, err)
 		}
 		c.id, c.legacy, c.links = id, legacy, links
+		if patch {
+			c.raw = body
+		}
 		return nil
 	})
 	if err != nil {
@@ -164,7 +174,16 @@ func PlanWithReservations(ctx context.Context, repo, board, ref string, history 
 		}
 		floor = &n
 	}
-	return proposeSnapshot(selected, history.IDs, cards, archive.ids, history.declared, floor)
+	p, err := proposeSnapshot(selected, history.IDs, cards, archive.ids, history.declared, floor)
+	if err != nil {
+		return nil, err
+	}
+	if patch {
+		if err := p.renderPatch(cards); err != nil {
+			return nil, err
+		}
+	}
+	return p, nil
 }
 
 func propose(ref Ref, history []string, cards []migrationCard) (*Migration, error) {

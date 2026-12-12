@@ -24,6 +24,7 @@ func runImportIDsWithScan(args []string, out, errOut io.Writer, scan func(contex
 	adopt := flags.Bool("adopt", false, "explicitly adopt target missing ID ledger")
 	preview := flags.Bool("preview", false, "scan only, no target mutation")
 	planRef := flags.String("plan-ref", "", "preview ID and relation changes at a full ref name")
+	patch := flags.Bool("patch", false, "include a reversible migration patch in the preview")
 	useCE := flags.Bool("ce-reservations", false, "include CE common-directory reservations in preview")
 	lookup := flags.String("lookup", "", "resolve one current, legacy or proposed ID in the preview")
 	asJSON := flags.Bool("json", false, "write JSON")
@@ -45,6 +46,10 @@ func runImportIDsWithScan(args []string, out, errOut io.Writer, scan func(contex
 			planRequested = true
 		}
 	})
+	if *patch && (!planRequested || !*useCE) {
+		fmt.Fprintln(errOut, "--patch requires --plan-ref and --ce-reservations")
+		return 2
+	}
 	if ((lookupRequested || ceRequested) && !planRequested) || (lookupRequested && *lookup == "") {
 		fmt.Fprintln(errOut, "--ce-reservations and nonempty --lookup require --plan-ref")
 		return 2
@@ -69,7 +74,7 @@ func runImportIDsWithScan(args []string, out, errOut io.Writer, scan func(contex
 		Reservation *taskstore.ReservationResult `json:"reservation,omitempty"`
 	}{History: report}
 	if planRequested {
-		result.Migration, err = githistory.PlanWithReservations(context.Background(), *repo, *board, *planRef, report, *useCE)
+		result.Migration, err = githistory.PlanWithPatch(context.Background(), *repo, *board, *planRef, report, *useCE, *patch)
 		if err != nil {
 			fmt.Fprintln(errOut, "plan ID migration:", err)
 			return 1
