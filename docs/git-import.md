@@ -30,9 +30,15 @@ ID 원장이 없을 때 필요하다. 이미 초기화된 대상에는 생략한
 - 새 ID의 종류는 issue, plan, backlog 구역에서 각각 ISSUE, PLAN, BACKLOG로 정하고
   나머지 작업 구역과 manual에서는 TASK로 정한다. 과거 이력과 선택한 카드 및 관계에서
   관측한 가장 큰 정규 번호 다음부터 999까지 배정한다. 보관된 카드의 번호도 재사용하지 않는다.
-- `references`에는 `depends-on`, `blocks`, `blocked-on`, `parent`, `children`, `related`의
+- `references`에는 `depends-on`, `blocks`, `blocked-on`, `parent`, `children`, `related`,
+  `deferred-until`, `discovered-in`, `promoted-to`의
   출발점과 도착점을 변환 전후로 기록한다. 중복 참조도 각각 보존한다.
-  `internal: false`는 선택한 카드에서 대상을 찾지 못했다는 의미다. 외부 참조의 유효성은 따로 확인한다.
+  `targetKind`는 외부 조건(`external:`)과 연기 날짜(ISO 날짜 또는 RFC3339)를 각각
+  `external`, `date`로 보존한 뒤 활성 카드(`active`), 해당 시점의 보관 카드(`archive`),
+  스캔한 모든 ref 이력의 헤더 ID(`history`) 순으로 대조한다. `active`만 `internal: true`이며
+  대상 ID 변경 후보가 된다. 과거 헤더를 읽을 수 없으면 선언 근거로 쓰지 않는다.
+  나머지는 ADR/REQ/CAP/SCENARIO 형식(`document`), 공백이 포함된 발견 경위(`context`),
+  미확인(`unresolved`)으로 표시한다. 형식 분류는 문서의 실재나 의존성 해소를 입증하지 않는다.
 
 계획은 번호 예약이나 적용 승인이 아니다. 대상 원장의 미사용 예약, 본문, 다른 파일과
 저장소의 참조는 조회하지 않는다. 실제 전환 전에 원장과 이력의 변경 여부, 외부 참조,

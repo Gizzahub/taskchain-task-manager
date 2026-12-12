@@ -19,10 +19,11 @@ type Ref struct {
 	OID  string `json:"oid"`
 }
 type Report struct {
-	Refs  []Ref    `json:"refs"`
-	Trees int      `json:"trees"`
-	Blobs int      `json:"blobs"`
-	IDs   []string `json:"ids"`
+	declared map[string]bool
+	Refs     []Ref    `json:"refs"`
+	Trees    int      `json:"trees"`
+	Blobs    int      `json:"blobs"`
+	IDs      []string `json:"ids"`
 }
 
 // Scan reads a captured local ref snapshot. It never fetches or mutates Git.
@@ -86,7 +87,8 @@ func scanWithHook(ctx context.Context, repo, board string, afterRead func() erro
 	if err != nil {
 		return Report{}, err
 	}
-	ids, err := s.readBlobs(ctx, blobs)
+	declared := map[string]bool{}
+	ids, err := s.readBlobs(ctx, blobs, declared)
 	if err != nil {
 		return Report{}, err
 	}
@@ -108,7 +110,7 @@ func scanWithHook(ctx context.Context, repo, board string, afterRead func() erro
 	if err := ctx.Err(); err != nil {
 		return Report{}, err
 	}
-	return Report{Refs: refs, Trees: len(trees), Blobs: len(blobs), IDs: ids}, nil
+	return Report{Refs: refs, Trees: len(trees), Blobs: len(blobs), IDs: ids, declared: declared}, nil
 }
 
 func (s scanner) refs(ctx context.Context) ([]Ref, []byte, error) {

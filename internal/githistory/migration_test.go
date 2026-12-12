@@ -35,11 +35,11 @@ func TestPlanMigrationPinnedHistory(t *testing.T) {
 		t.Fatalf("plan: %+v", p)
 	}
 	edges := []Reference{
-		{"LEGACY-A", "related", "TASK-7", "TASK-091", "TASK-7", true},
-		{"LEGACY-A", "related", "OUTSIDE", "TASK-091", "OUTSIDE", false},
-		{"LEGACY-B", "depends-on", "LEGACY-A", "BACKLOG-092", "TASK-091", true},
-		{"LEGACY-B", "depends-on", "LEGACY-A", "BACKLOG-092", "TASK-091", true},
-		{"TASK-007", "parent", "LEGACY-B", "TASK-007", "BACKLOG-092", true},
+		{"LEGACY-A", "related", "TASK-7", "TASK-091", "TASK-7", true, "active"},
+		{"LEGACY-A", "related", "OUTSIDE", "TASK-091", "OUTSIDE", false, "unresolved"},
+		{"LEGACY-B", "depends-on", "LEGACY-A", "BACKLOG-092", "TASK-091", true, "active"},
+		{"LEGACY-B", "depends-on", "LEGACY-A", "BACKLOG-092", "TASK-091", true, "active"},
+		{"TASK-007", "parent", "LEGACY-B", "TASK-007", "BACKLOG-092", true, "active"},
 	}
 	if !reflect.DeepEqual(p.References, edges) {
 		t.Fatalf("edges: %+v", p.References)
@@ -80,6 +80,46 @@ func TestPlanMigrationRejectsMalformedCards(t *testing.T) {
 		}
 		if _, err := PlanMigration(ctx, dir, "tasks", "refs/heads/fixture", r); err == nil {
 			t.Fatalf("accepted %q", bad)
+		}
+	}
+}
+
+func TestPlanMigrationRelationKinds(t *testing.T) {
+	dir := historyRepo(t)
+	historyCard(t, dir, "tasks/todo/removed.md", "---\nid: RETIRED\n---\nid: BODY\n")
+	historyCommit(t, dir)
+	gitTest(t, dir, "rm", "tasks/todo/removed.md")
+	historyCard(t, dir, "tasks/_archive/old.md", "---\nid: OLD\n---\n")
+	historyCard(t, dir, "tasks/todo/current.md", `---
+id: CURRENT
+deferred-until: [2026-01-02, '2026-01-03', NEXT]
+discovered-in: [RETIRED, OLD, "during local test", BODY, ADR-2, NEXT]
+promoted-to: NEXT
+blocked-on: 'external:provider'
+---
+`)
+	historyCard(t, dir, "tasks/todo/next.md", "---\nid: NEXT\n---\n")
+	historyCommit(t, dir)
+	ctx := context.Background()
+	r, err := Scan(ctx, dir, "tasks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := PlanMigration(ctx, dir, "tasks", "refs/heads/fixture", r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"2026-01-02": "date", "2026-01-03": "date", "NEXT": "active", "RETIRED": "history", "OLD": "archive", "during local test": "context", "BODY": "unresolved", "ADR-2": "document", "external:provider": "external"}
+	if len(p.References) != 11 || len(p.Changes) != 2 {
+		t.Fatalf("plan: %+v", p)
+	}
+	for _, e := range p.References {
+		next := e.Target
+		if next == "NEXT" {
+			next = "TASK-002"
+		}
+		if e.TargetKind != want[e.Target] || e.Internal != (e.Target == "NEXT") || e.NewTarget != next || e.NewSource != "TASK-001" {
+			t.Fatalf("reference: %+v", e)
 		}
 	}
 }

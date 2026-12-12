@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -27,12 +28,13 @@ type Rename struct {
 	To   string `json:"to"`
 }
 type Reference struct {
-	Source    string `json:"source"`
-	Field     string `json:"field"`
-	Target    string `json:"target"`
-	NewSource string `json:"newSource"`
-	NewTarget string `json:"newTarget"`
-	Internal  bool   `json:"internal"`
+	Source     string `json:"source"`
+	Field      string `json:"field"`
+	Target     string `json:"target"`
+	NewSource  string `json:"newSource"`
+	NewTarget  string `json:"newTarget"`
+	Internal   bool   `json:"internal"`
+	TargetKind string `json:"targetKind"`
 }
 type migrationCard struct {
 	path, id, prefix string
@@ -66,7 +68,7 @@ func PlanMigration(ctx context.Context, repo, board, ref string, history Report)
 		return nil, err
 	}
 	var cards []migrationCard
-	var ids []string
+	var ids, archived []string
 	for _, row := range strings.Split(string(tree), "\x00") {
 		if row == "" {
 			continue
@@ -81,6 +83,9 @@ func PlanMigration(ctx context.Context, repo, board, ref string, history Report)
 		}
 		zone, _, nested := strings.Cut(strings.TrimPrefix(file, s.board+"/"), "/")
 		if zone == "_archive" || zone == "archive" {
+			if parts[0] == "100644" || parts[0] == "100755" {
+				archived = append(archived, parts[2])
+			}
 			continue
 		}
 		if !nested || parts[1] != "blob" || (parts[0] != "100644" && parts[0] != "100755") {
@@ -102,12 +107,20 @@ func PlanMigration(ctx context.Context, repo, board, ref string, history Report)
 	if len(ids) == 0 {
 		return nil, errors.New("no live cards in selected snapshot")
 	}
+	archive := map[string]bool{}
+	ids = append(ids, archived...)
 	raw, err := s.run(ctx, strings.Join(ids, "\n")+"\n", "cat-file", "--batch")
 	if err != nil {
 		return nil, err
 	}
 	i := 0
 	err = walkBlobs(raw, ids, func(body []byte) error {
+		if i >= len(cards) {
+			if id := card.HistoricalID(body); id != "" {
+				archive[identityKey(id)] = true
+			}
+			return nil
+		}
 		c := &cards[i]
 		i++
 		id, links, err := card.MigrationFields(body)
@@ -120,10 +133,14 @@ func PlanMigration(ctx context.Context, repo, board, ref string, history Report)
 	if err != nil {
 		return nil, err
 	}
-	return propose(selected, history.IDs, cards)
+	return proposeSnapshot(selected, history.IDs, cards, archive, history.declared)
 }
 
 func propose(ref Ref, history []string, cards []migrationCard) (*Migration, error) {
+	return proposeSnapshot(ref, history, cards, nil, nil)
+}
+
+func proposeSnapshot(ref Ref, history []string, cards []migrationCard, archive, declared map[string]bool) (*Migration, error) {
 	p := &Migration{Ref: ref, Cards: len(cards), Changes: []Rename{}, References: []Reference{}}
 	var floor uint64
 	// Reserve numerical space across kinds, even for an unresolved edge.
@@ -178,10 +195,54 @@ func propose(ref Ref, history []string, cards []migrationCard) (*Migration, erro
 		sort.Strings(fields)
 		for _, key := range fields {
 			for _, target := range c.links[key] {
-				_, internal := owners[observe(target)]
-				p.References = append(p.References, Reference{c.id, key, target, translate(c.id), translate(target), internal})
+				kind := targetKind(key, target, owners, archive, declared)
+				internal := kind == "active"
+				next := target
+				if internal {
+					next = translate(target)
+				}
+				p.References = append(p.References, Reference{c.id, key, target, translate(c.id), next, internal, kind})
 			}
 		}
 	}
 	return p, nil
+}
+
+func identityKey(raw string) string {
+	if id, err := cardid.Parse(raw); err == nil {
+		return id.Key()
+	}
+	return raw
+}
+
+var documentID = regexp.MustCompile(`^(ADR|REQ|CAP|SCENARIO)-[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+func targetKind(field, raw string, owners map[string]string, archive, declared map[string]bool) string {
+	if strings.HasPrefix(raw, "external:") {
+		return "external"
+	}
+	if field == "deferred-until" {
+		for _, layout := range []string{"2006-1-2", time.RFC3339Nano} {
+			if _, err := time.Parse(layout, raw); err == nil {
+				return "date"
+			}
+		}
+	}
+	key := identityKey(raw)
+	if _, ok := owners[key]; ok {
+		return "active"
+	}
+	if archive[key] {
+		return "archive"
+	}
+	if declared[key] {
+		return "history"
+	}
+	if documentID.MatchString(raw) {
+		return "document"
+	}
+	if field == "discovered-in" && strings.ContainsAny(raw, " \t\n") {
+		return "context"
+	}
+	return "unresolved"
 }

@@ -9,9 +9,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/card"
 )
 
-func (s scanner) readBlobs(ctx context.Context, oids []string) ([]string, error) {
+func (s scanner) readBlobs(ctx context.Context, oids []string, declared map[string]bool) ([]string, error) {
 	if len(oids) == 0 {
 		return []string{}, nil
 	}
@@ -19,12 +21,21 @@ func (s scanner) readBlobs(ctx context.Context, oids []string) ([]string, error)
 	if err != nil {
 		return nil, err
 	}
-	return parseBlobs(raw, oids)
+	return parseDeclaredBlobs(raw, oids, declared)
 }
 
 func parseBlobs(raw []byte, oids []string) ([]string, error) {
+	return parseDeclaredBlobs(raw, oids, nil)
+}
+
+func parseDeclaredBlobs(raw []byte, oids []string, declared map[string]bool) ([]string, error) {
 	set := map[string]bool{}
 	err := walkBlobs(raw, oids, func(body []byte) error {
+		if declared != nil {
+			if id := card.HistoricalID(body); id != "" {
+				declared[identityKey(id)] = true
+			}
+		}
 		ids, err := CandidateIDs(body)
 		if err != nil {
 			return err
