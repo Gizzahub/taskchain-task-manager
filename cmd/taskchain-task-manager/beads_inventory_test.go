@@ -67,3 +67,37 @@ func TestBeadsInventoryFlagsDuplicateAndMissingIDs(t *testing.T) {
 		t.Fatalf("findings: %+v", report.Entries)
 	}
 }
+
+func TestBeadsInventoryUnicodeAndJSONWhitespace(t *testing.T) {
+	for _, source := range []string{
+		`{"id":"\ud800"}`,
+		`{"id":"\udc00"}`,
+		`{"id":"\ud800\u0061"}`,
+		`{"\ud800":1}`,
+		"\u00a0{\"id\":\"a\"}",
+		"{\"id\":\"a\"}\u00a0",
+	} {
+		if _, err := inventoryBeads(strings.NewReader(source)); err == nil {
+			t.Errorf("accepted %q", source)
+		}
+	}
+	for _, source := range []string{
+		" \t{\"id\":\"a\"}\r\n",
+		`{"id":"\ud83d\ude00"}`,
+		`{"id":"\ufffd"}`,
+		`{"id":"\\ud800"}`,
+	} {
+		if _, err := inventoryBeads(strings.NewReader(source)); err != nil {
+			t.Errorf("rejected %q: %v", source, err)
+		}
+	}
+}
+
+func TestBeadsInventoryLineLimitIncludesWhitespace(t *testing.T) {
+	if _, err := inventoryBeads(strings.NewReader(strings.Repeat(" ", beadsLineLimit) + `{}`)); err == nil {
+		t.Fatal("accepted oversized line")
+	}
+	if _, err := inventoryBeads(strings.NewReader(`{}` + strings.Repeat(" ", beadsLineLimit-2) + "\r\n")); err != nil {
+		t.Fatalf("rejected maximum CRLF line: %v", err)
+	}
+}

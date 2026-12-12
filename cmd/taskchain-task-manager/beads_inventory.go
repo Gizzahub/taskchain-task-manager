@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -68,17 +69,19 @@ func inventoryBeads(input io.Reader) (beadsInventoryReport, error) {
 		return report, fmt.Errorf("input exceeds %d bytes", beadsInventoryLimit)
 	}
 	scanner := bufio.NewScanner(bytes.NewReader(data))
-	scanner.Buffer(make([]byte, 4096), beadsLineLimit+1)
+	// Include CRLF and the scanner's required spare byte in its buffer cap.
+	scanner.Buffer(make([]byte, 4096), beadsLineLimit+3)
 	ids := map[string][]int{}
 	line := 0
 	for scanner.Scan() {
 		line++
-		raw := bytes.TrimSpace(scanner.Bytes())
+		lineBytes := scanner.Bytes()
+		if len(lineBytes) > beadsLineLimit {
+			return report, fmt.Errorf("line %d: exceeds %d bytes", line, beadsLineLimit)
+		}
+		raw := bytes.Trim(lineBytes, " \t\r\n")
 		if len(raw) == 0 {
 			return report, fmt.Errorf("line %d: empty line", line)
-		}
-		if len(raw) > beadsLineLimit {
-			return report, fmt.Errorf("line %d: exceeds %d bytes", line, beadsLineLimit)
 		}
 		if !utf8.Valid(raw) {
 			return report, fmt.Errorf("line %d: invalid UTF-8", line)
@@ -123,6 +126,12 @@ func inventoryBeads(input io.Reader) (beadsInventoryReport, error) {
 
 // Reject duplicate object keys at every level; encoding/json alone silently keeps the last.
 func validateBeadsJSON(raw []byte) error {
+	if !json.Valid(raw) {
+		return fmt.Errorf("invalid JSON")
+	}
+	if err := checkBeadsSurrogates(raw); err != nil {
+		return err
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if err := beadsJSONValue(dec, 0); err != nil {
@@ -181,4 +190,43 @@ func beadsJSONValue(dec *json.Decoder, depth int) error {
 	default:
 		return fmt.Errorf("unexpected delimiter %q", d)
 	}
+}
+
+// encoding/json replaces unpaired UTF-16 escapes with U+FFFD, which would
+// silently change an external ID or merge two distinct object keys.
+func checkBeadsSurrogates(raw []byte) error {
+	inString := false
+	for i := 0; i < len(raw); i++ {
+		if raw[i] == '"' {
+			inString = !inString
+			continue
+		}
+		if !inString || raw[i] != '\\' {
+			continue
+		}
+		i++ // JSON syntax was validated above, so an escape has a next byte.
+		if raw[i] != 'u' {
+			continue
+		}
+		value, err := strconv.ParseUint(string(raw[i+1:i+5]), 16, 16)
+		if err != nil {
+			return fmt.Errorf("invalid unicode escape")
+		}
+		i += 4
+		if value >= 0xdc00 && value <= 0xdfff {
+			return fmt.Errorf("unpaired low surrogate escape")
+		}
+		if value < 0xd800 || value > 0xdbff {
+			continue
+		}
+		if i+6 >= len(raw) || raw[i+1] != '\\' || raw[i+2] != 'u' {
+			return fmt.Errorf("unpaired high surrogate escape")
+		}
+		low, err := strconv.ParseUint(string(raw[i+3:i+7]), 16, 16)
+		if err != nil || low < 0xdc00 || low > 0xdfff {
+			return fmt.Errorf("unpaired high surrogate escape")
+		}
+		i += 6
+	}
+	return nil
 }
