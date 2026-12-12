@@ -23,11 +23,22 @@ func runImportIDsWithScan(args []string, out, errOut io.Writer, scan func(contex
 	dir := flags.String("dir", "", "target board for permanent reservations")
 	adopt := flags.Bool("adopt", false, "explicitly adopt target missing ID ledger")
 	preview := flags.Bool("preview", false, "scan only, no target mutation")
+	planRef := flags.String("plan-ref", "", "preview ID and relation changes at a full ref name")
 	asJSON := flags.Bool("json", false, "write JSON")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
+		return 2
+	}
+	planRequested := false
+	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "plan-ref" {
+			planRequested = true
+		}
+	})
+	if planRequested && (!*preview || *planRef == "") {
+		fmt.Fprintln(errOut, "--plan-ref requires --preview and a nonempty ref name")
 		return 2
 	}
 	if flags.NArg() != 0 || !*asJSON || *repo == "" || *board == "" || (*preview && (*dir != "" || *adopt)) || (!*preview && *dir == "") {
@@ -41,8 +52,16 @@ func runImportIDsWithScan(args []string, out, errOut io.Writer, scan func(contex
 	}
 	result := struct {
 		History     githistory.Report            `json:"history"`
+		Migration   *githistory.Migration        `json:"migration,omitempty"`
 		Reservation *taskstore.ReservationResult `json:"reservation,omitempty"`
 	}{History: report}
+	if planRequested {
+		result.Migration, err = githistory.PlanMigration(context.Background(), *repo, *board, *planRef, report)
+		if err != nil {
+			fmt.Fprintln(errOut, "plan ID migration:", err)
+			return 1
+		}
+	}
 	if !*preview {
 		reservation, err := taskstore.ReserveIDs(*dir, report.IDs, *adopt)
 		if err != nil {

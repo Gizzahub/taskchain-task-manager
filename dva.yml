@@ -1,5 +1,11 @@
 ci:
   profiles:
+    dev:
+      description: Check card identity planning and Git history contracts
+      timeout: 5m
+      steps:
+        - name: migration
+          run: go test -mod=readonly ./internal/card ./internal/cardid ./internal/githistory ./cmd/taskchain-task-manager -run 'Test(Migration|PlanMigration|Import|Scan|Parse)'
     full:
       description: Product lint, race tests, and CLI build
       timeout: 45m

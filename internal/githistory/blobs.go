@@ -23,43 +23,22 @@ func (s scanner) readBlobs(ctx context.Context, oids []string) ([]string, error)
 }
 
 func parseBlobs(raw []byte, oids []string) ([]string, error) {
-	r := bufio.NewReader(bytes.NewReader(raw))
 	set := map[string]bool{}
-	var total int64
-	for _, oid := range oids {
-		header, err := r.ReadString('\n')
+	err := walkBlobs(raw, oids, func(body []byte) error {
+		ids, err := CandidateIDs(body)
 		if err != nil {
-			return nil, err
-		}
-		fields := strings.Fields(header)
-		if len(fields) != 3 || fields[0] != oid || fields[1] != "blob" {
-			return nil, errors.New("unexpected Git blob response")
-		}
-		size, err := strconv.ParseInt(fields[2], 10, 64)
-		if err != nil || size < 0 || size > 16<<20 || total > maxOutput-size {
-			return nil, errors.New("invalid or oversized Git blob")
-		}
-		total += size
-		body := make([]byte, int(size)+1)
-		if _, err := io.ReadFull(r, body); err != nil {
-			return nil, err
-		}
-		if body[len(body)-1] != '\n' {
-			return nil, errors.New("invalid Git blob delimiter")
-		}
-		ids, err := CandidateIDs(body[:size])
-		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, id := range ids {
 			set[id] = true
 		}
 		if len(set) > 65536 {
-			return nil, errors.New("history exceeds 65536 IDs")
+			return errors.New("history exceeds 65536 IDs")
 		}
-	}
-	if _, err := r.ReadByte(); err != io.EOF {
-		return nil, errors.New("trailing Git blob response")
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	ids := make([]string, 0, len(set))
 	for id := range set {
@@ -67,4 +46,39 @@ func parseBlobs(raw []byte, oids []string) ([]string, error) {
 	}
 	sort.Strings(ids)
 	return ids, nil
+}
+
+func walkBlobs(raw []byte, oids []string, visit func([]byte) error) error {
+	r := bufio.NewReader(bytes.NewReader(raw))
+	var total int64
+	for _, oid := range oids {
+		header, err := r.ReadString('\n')
+		if err != nil {
+			return err
+		}
+		fields := strings.Fields(header)
+		if len(fields) != 3 || fields[0] != oid || fields[1] != "blob" {
+			return errors.New("unexpected Git blob response")
+		}
+		size, err := strconv.ParseInt(fields[2], 10, 64)
+		if err != nil || size < 0 || size > 16<<20 || total > maxOutput-size {
+			return errors.New("invalid or oversized Git blob")
+		}
+		total += size
+		body := make([]byte, int(size)+1)
+		if _, err := io.ReadFull(r, body); err != nil {
+			return err
+		}
+		if body[len(body)-1] != '\n' {
+			return errors.New("invalid Git blob delimiter")
+		}
+		if err := visit(body[:size]); err != nil {
+			return err
+		}
+
+	}
+	if _, err := r.ReadByte(); err != io.EOF {
+		return errors.New("trailing Git blob response")
+	}
+	return nil
 }

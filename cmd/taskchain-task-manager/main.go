@@ -116,7 +116,7 @@ func run(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(out, "       taskchain-task-manager assess-cards-only --repo ROOT --board PATH --candidate-policy FILE --source worktree|index|ref [--ref REV] --json")
 		fmt.Fprintln(out, "       taskchain-task-manager <init|list|ready|queue> --dir <board> --json")
 		fmt.Fprintln(out, "       taskchain-task-manager "+taskUsage)
-		fmt.Fprintln(out, "       taskchain-task-manager import-ids --repo <root> --board <path> (--preview | --dir <target> [--adopt]) --json")
+		fmt.Fprintln(out, "       taskchain-task-manager import-ids --repo <root> --board <path> (--preview [--plan-ref <ref>] | --dir <target> [--adopt]) --json")
 		fmt.Fprintln(out, "       taskchain-task-manager reserve-ids --dir <board> [--adopt] [--id TASK-N ...] --json")
 		fmt.Fprintln(out, "       taskchain-task-manager create-bundle <file> --dir <board> [--adopt] [--resume] --json")
 		fmt.Fprintln(out, "       taskchain-task-manager create --dir <board> --title <title> [--kind task|plan|issue|backlog] [--id PREFIX-N] [--depends-on PREFIX-N ...] --json")

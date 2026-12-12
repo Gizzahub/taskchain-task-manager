@@ -134,3 +134,15 @@ func TestImportUsageDoesNotScan(t *testing.T) {
 		}
 	}
 }
+
+func TestImportPlanRequiresPreview(t *testing.T) {
+	for _, args := range [][]string{
+		{"import-ids", "--repo", "repo", "--dir", "dest", "--plan-ref", "refs/heads/main", "--json"},
+		{"import-ids", "--repo", "repo", "--preview", "--plan-ref=", "--json"},
+	} {
+		var out, diag bytes.Buffer
+		if code := runImportIDs(args, &out, &diag); code != 2 || out.Len() != 0 || !strings.Contains(diag.String(), "--plan-ref") {
+			t.Fatalf("code=%d out=%s diagnostics=%s", code, out.String(), diag.String())
+		}
+	}
+}

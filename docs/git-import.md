@@ -14,6 +14,30 @@
 ID 원장이 없을 때 필요하다. 이미 초기화된 대상에는 생략한다. 반복 적용은 합집합이며
 기존 예약을 지우지 않는다. stdout 전송 실패 뒤에도 예약됐을 수 있어 같은 명령을 재시도한다.
 
+## 기존 카드 ID 이관 계획
+
+```sh
+./build/taskchain-task-manager import-ids --repo ./source-repo --board tasks --preview --plan-ref refs/heads/main --json
+```
+
+`--plan-ref`에는 스캔한 로컬 ref의 전체 이름을 지정한다. `migration.ref`가 가리키는 Git 객체의
+카드만 읽는다. 작업 트리 변경은 포함되지 않는다. 이 옵션은 `--preview`에서만 쓸 수 있다.
+원본 파일, Git 참조, 예약 원장을 변경하지 않는다.
+
+- `migration.cards`는 보관된 카드를 제외한 카드 수다. `changes`는 기존 ID 순으로 정렬한
+  파일 경로와 변경 전후 ID다. 정규 ID는 유지한다. 기존 ID가 없는 카드, 중복 ID,
+  지원하지 않는 구역, 잘못된 참조 형식이나 번호 공간 부족은 오류다.
+- 새 ID의 종류는 issue, plan, backlog 구역에서 각각 ISSUE, PLAN, BACKLOG로 정하고
+  나머지 작업 구역과 manual에서는 TASK로 정한다. 과거 이력과 선택한 카드 및 관계에서
+  관측한 가장 큰 정규 번호 다음부터 999까지 배정한다. 보관된 카드의 번호도 재사용하지 않는다.
+- `references`에는 `depends-on`, `blocks`, `blocked-on`, `parent`, `children`, `related`의
+  출발점과 도착점을 변환 전후로 기록한다. 중복 참조도 각각 보존한다.
+  `internal: false`는 선택한 카드에서 대상을 찾지 못했다는 의미다. 외부 참조의 유효성은 따로 확인한다.
+
+계획은 번호 예약이나 적용 승인이 아니다. 대상 원장의 미사용 예약, 본문, 다른 파일과
+저장소의 참조는 조회하지 않는다. 실제 전환 전에 원장과 이력의 변경 여부, 외부 참조,
+기존 ID로 조회할 방법을 확인한다.
+
 ## 수집 범위
 
 - 로컬 branch, remote-tracking ref, tag, 기타 `refs/` 전체를 읽는다. fetch하지 않는다.
