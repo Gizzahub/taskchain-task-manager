@@ -13,6 +13,9 @@ import (
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, out, errOut io.Writer) int {
+	if len(args) > 0 && args[0] == "beads-verify-import" {
+		return runBeadsVerifyImport(args[1:], out, errOut)
+	}
 	if len(args) > 0 && args[0] == "beads-import" {
 		return runBeadsImport(args[1:], out, errOut)
 	}
@@ -133,6 +136,7 @@ func run(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(out, "       taskchain-task-manager beads-convert --file <jsonl> --json")
 		fmt.Fprintln(out, "       taskchain-task-manager beads-import --file <jsonl> --out <new-absolute-directory> --json")
 		fmt.Fprintln(out, "       taskchain-task-manager beads-recover-source --dir <import-directory>")
+		fmt.Fprintln(out, "       taskchain-task-manager beads-verify-import --dir <import-directory> --json")
 		fmt.Fprintln(out, "       taskchain-task-manager reserve-ids --dir <board> [--adopt] [--id TASK-N ...] --json")
 		fmt.Fprintln(out, "       taskchain-task-manager create-bundle <file> --dir <board> [--adopt] [--resume] --json")
 		fmt.Fprintln(out, "       taskchain-task-manager create --dir <board> --title <title> [--kind task|plan|issue|backlog] [--id PREFIX-N] [--depends-on PREFIX-N ...] --json")
