@@ -80,12 +80,9 @@ func runBeadsConvert(args []string, out, errOut io.Writer) int {
 }
 
 func convertBeads(raw []byte) (beadsConversionBundle, error) {
-	inventory, err := inventoryBeads(bytes.NewReader(raw))
+	inventory, err := inventoryBeadsWithLimit(bytes.NewReader(raw), beadsConversionMaxEntries)
 	if err != nil {
 		return beadsConversionBundle{}, err
-	}
-	if len(inventory.Entries) > beadsConversionMaxEntries {
-		return beadsConversionBundle{}, fmt.Errorf("too many records")
 	}
 	items := make([]beadsConvertItem, 0, len(inventory.Entries))
 	ids := make(map[string]int, len(inventory.Entries))

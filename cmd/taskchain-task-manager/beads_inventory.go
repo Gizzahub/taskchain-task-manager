@@ -60,6 +60,11 @@ func runBeadsInventory(args []string, out, errOut io.Writer) int {
 }
 
 func inventoryBeads(input io.Reader) (beadsInventoryReport, error) {
+	return inventoryBeadsWithLimit(input, 0)
+}
+
+// A zero record limit preserves the unrestricted inventory command behavior.
+func inventoryBeadsWithLimit(input io.Reader, maxRecords int) (beadsInventoryReport, error) {
 	report := beadsInventoryReport{Version: 1, Kind: "beads-jsonl-inventory", Entries: []beadsInventoryEntry{}}
 	data, err := io.ReadAll(io.LimitReader(input, beadsInventoryLimit+1))
 	if err != nil {
@@ -75,6 +80,9 @@ func inventoryBeads(input io.Reader) (beadsInventoryReport, error) {
 	line := 0
 	for scanner.Scan() {
 		line++
+		if maxRecords > 0 && len(report.Entries) >= maxRecords {
+			return report, fmt.Errorf("too many records (limit %d)", maxRecords)
+		}
 		lineBytes := scanner.Bytes()
 		if len(lineBytes) > beadsLineLimit {
 			return report, fmt.Errorf("line %d: exceeds %d bytes", line, beadsLineLimit)

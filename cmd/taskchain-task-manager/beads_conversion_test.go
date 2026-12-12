@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -70,5 +71,29 @@ func TestBeadsConvertRejectsUnsupportedAndInvalidGraph(t *testing.T) {
 		if _, err := convertBeads([]byte(source)); err == nil {
 			t.Errorf("accepted %s", source)
 		}
+	}
+}
+
+func TestBeadsConversionRecordLimitBeforeRetention(t *testing.T) {
+	var input strings.Builder
+	for i := 0; i < beadsConversionMaxEntries; i++ {
+		fmt.Fprintf(&input, "{\"id\":\"bd-%d\",\"title\":\"Task\",\"status\":\"open\"}\n", i)
+	}
+	data := input.String()
+	report, err := inventoryBeadsWithLimit(strings.NewReader(data), beadsConversionMaxEntries)
+	if err != nil || len(report.Entries) != beadsConversionMaxEntries {
+		t.Fatalf("at limit: %d entries, error %v", len(report.Entries), err)
+	}
+	input.WriteString("{}\n")
+	report, err = inventoryBeadsWithLimit(strings.NewReader(input.String()), beadsConversionMaxEntries)
+	if err == nil || !strings.Contains(err.Error(), "too many records") || len(report.Entries) != beadsConversionMaxEntries {
+		t.Fatalf("over limit: %d entries, error %v", len(report.Entries), err)
+	}
+	if _, err := convertBeads([]byte(input.String())); err == nil || !strings.Contains(err.Error(), "too many records") {
+		t.Fatalf("conversion should reject over limit: %v", err)
+	}
+	report, err = inventoryBeads(strings.NewReader(input.String()))
+	if err != nil || len(report.Entries) != beadsConversionMaxEntries+1 {
+		t.Fatalf("inventory changed: %d entries, error %v", len(report.Entries), err)
 	}
 }
