@@ -329,11 +329,11 @@ func identityKey(raw string) string {
 	return raw
 }
 
-var legacyName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
-var reservedName = regexp.MustCompile(`(?i)^(?:true|false|null|yes|no|on|off|[0-9]+|(?:TASK|ISSUE|PLAN|BACKLOG)-[0-9]+)$`)
-
+// Preserve the YAML string contract of existing legacy IDs. Only the
+// explicit external-condition namespace and canonical names are reserved.
 func validLegacy(name string) bool {
-	return legacyName.MatchString(name) && !reservedName.MatchString(name)
+	_, err := cardid.Parse(name)
+	return err != nil && name != "" && strings.TrimSpace(name) == name && !strings.HasPrefix(name, "external:")
 }
 
 var documentID = regexp.MustCompile(`^(ADR|REQ|CAP|SCENARIO)-[A-Za-z0-9][A-Za-z0-9._-]*$`)

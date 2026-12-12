@@ -233,3 +233,23 @@ func TestMigrationProjectionDetectsLoss(t *testing.T) {
 		t.Fatal("missing duplicate accepted")
 	}
 }
+
+func TestMigrationPreservesLegacySpelling(t *testing.T) {
+	const old = "팀 A / tracker:6"
+	p, err := propose(Ref{}, nil, []migrationCard{{id: old, prefix: "TASK"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i, err := p.Resolve(old)
+	if err != nil || i.Legacy != old || i.Planned != "TASK-001" {
+		t.Fatal(i, err)
+	}
+	migrated, err := propose(Ref{}, nil, []migrationCard{{id: i.Planned, legacy: old}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := migrated.Resolve(old)
+	if err != nil || got.Current != i.Planned || got.Legacy != old {
+		t.Fatal(got, err)
+	}
+}
