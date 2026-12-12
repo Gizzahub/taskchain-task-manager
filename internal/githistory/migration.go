@@ -107,7 +107,7 @@ func PlanMigration(ctx context.Context, repo, board, ref string, history Report)
 	if len(ids) == 0 {
 		return nil, errors.New("no live cards in selected snapshot")
 	}
-	archive := map[string]bool{}
+	archive := declarationIndex{ids: map[string]bool{}}
 	ids = append(ids, archived...)
 	raw, err := s.run(ctx, strings.Join(ids, "\n")+"\n", "cat-file", "--batch")
 	if err != nil {
@@ -116,10 +116,7 @@ func PlanMigration(ctx context.Context, repo, board, ref string, history Report)
 	i := 0
 	err = walkBlobs(raw, ids, func(body []byte) error {
 		if i >= len(cards) {
-			if id := card.HistoricalID(body); id != "" {
-				archive[identityKey(id)] = true
-			}
-			return nil
+			return archive.add(card.HistoricalID(body))
 		}
 		c := &cards[i]
 		i++
@@ -133,7 +130,7 @@ func PlanMigration(ctx context.Context, repo, board, ref string, history Report)
 	if err != nil {
 		return nil, err
 	}
-	return proposeSnapshot(selected, history.IDs, cards, archive, history.declared)
+	return proposeSnapshot(selected, history.IDs, cards, archive.ids, history.declared)
 }
 
 func propose(ref Ref, history []string, cards []migrationCard) (*Migration, error) {

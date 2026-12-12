@@ -30,10 +30,11 @@ func parseBlobs(raw []byte, oids []string) ([]string, error) {
 
 func parseDeclaredBlobs(raw []byte, oids []string, declared map[string]bool) ([]string, error) {
 	set := map[string]bool{}
+	index := declarationIndex{ids: declared}
 	err := walkBlobs(raw, oids, func(body []byte) error {
 		if declared != nil {
-			if id := card.HistoricalID(body); id != "" {
-				declared[identityKey(id)] = true
+			if err := index.add(card.HistoricalID(body)); err != nil {
+				return err
 			}
 		}
 		ids, err := CandidateIDs(body)
@@ -91,5 +92,27 @@ func walkBlobs(raw []byte, oids []string, visit func([]byte) error) error {
 	if _, err := r.ReadByte(); err != io.EOF {
 		return errors.New("trailing Git blob response")
 	}
+	return nil
+}
+
+// Keep the index bounded independently of the caller's blob deduplication.
+type declarationIndex struct {
+	ids  map[string]bool
+	size int
+}
+
+func (d *declarationIndex) add(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	key := identityKey(raw)
+	if d.ids[key] {
+		return nil
+	}
+	if len(d.ids) >= 65536 || len(key) > maxOutput-d.size {
+		return errors.New("card declarations exceed 65536 IDs or 64 MiB")
+	}
+	d.ids[key] = true
+	d.size += len(key)
 	return nil
 }

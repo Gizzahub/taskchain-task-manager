@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/cardid"
@@ -121,5 +122,19 @@ blocked-on: 'external:provider'
 		if e.TargetKind != want[e.Target] || e.Internal != (e.Target == "NEXT") || e.NewTarget != next || e.NewSource != "TASK-001" {
 			t.Fatalf("reference: %+v", e)
 		}
+	}
+}
+
+func TestMigrationDeclarationBudget(t *testing.T) {
+	d := declarationIndex{ids: map[string]bool{}, size: maxOutput - len("TASK-1")}
+	if d.add("TASK-001") != nil || d.add("TASK-1") != nil || d.add("B") == nil || len(d.ids) != 1 {
+		t.Fatal("unexpected declaration byte accounting")
+	}
+	d.size = 0
+	for i := 0; i < 65535; i++ {
+		d.ids[strconv.Itoa(i)] = true
+	}
+	if d.add("next") == nil || d.ids["next"] {
+		t.Fatal("declaration count exceeded")
 	}
 }
