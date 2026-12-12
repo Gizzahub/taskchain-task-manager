@@ -24,6 +24,8 @@ func runImportIDsWithScan(args []string, out, errOut io.Writer, scan func(contex
 	adopt := flags.Bool("adopt", false, "explicitly adopt target missing ID ledger")
 	preview := flags.Bool("preview", false, "scan only, no target mutation")
 	planRef := flags.String("plan-ref", "", "preview ID and relation changes at a full ref name")
+	useCE := flags.Bool("ce-reservations", false, "include CE common-directory reservations in preview")
+	lookup := flags.String("lookup", "", "resolve one current, legacy or proposed ID in the preview")
 	asJSON := flags.Bool("json", false, "write JSON")
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -31,12 +33,22 @@ func runImportIDsWithScan(args []string, out, errOut io.Writer, scan func(contex
 		}
 		return 2
 	}
-	planRequested := false
+	planRequested, lookupRequested, ceRequested := false, false, false
 	flags.Visit(func(f *flag.Flag) {
+		if f.Name == "lookup" {
+			lookupRequested = true
+		}
+		if f.Name == "ce-reservations" {
+			ceRequested = true
+		}
 		if f.Name == "plan-ref" {
 			planRequested = true
 		}
 	})
+	if ((lookupRequested || ceRequested) && !planRequested) || (lookupRequested && *lookup == "") {
+		fmt.Fprintln(errOut, "--ce-reservations and nonempty --lookup require --plan-ref")
+		return 2
+	}
 	if planRequested && (!*preview || *planRef == "") {
 		fmt.Fprintln(errOut, "--plan-ref requires --preview and a nonempty ref name")
 		return 2
@@ -53,14 +65,23 @@ func runImportIDsWithScan(args []string, out, errOut io.Writer, scan func(contex
 	result := struct {
 		History     githistory.Report            `json:"history"`
 		Migration   *githistory.Migration        `json:"migration,omitempty"`
+		Lookup      *githistory.Identity         `json:"lookup,omitempty"`
 		Reservation *taskstore.ReservationResult `json:"reservation,omitempty"`
 	}{History: report}
 	if planRequested {
-		result.Migration, err = githistory.PlanMigration(context.Background(), *repo, *board, *planRef, report)
+		result.Migration, err = githistory.PlanWithReservations(context.Background(), *repo, *board, *planRef, report, *useCE)
 		if err != nil {
 			fmt.Fprintln(errOut, "plan ID migration:", err)
 			return 1
 		}
+	}
+	if lookupRequested {
+		match, err := result.Migration.Resolve(*lookup)
+		if err != nil {
+			fmt.Fprintln(errOut, err)
+			return 1
+		}
+		result.Lookup = &match
 	}
 	if !*preview {
 		reservation, err := taskstore.ReserveIDs(*dir, report.IDs, *adopt)

@@ -3,6 +3,8 @@ package githistory
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"testing"
@@ -136,5 +138,98 @@ func TestMigrationDeclarationBudget(t *testing.T) {
 	}
 	if d.add("next") == nil || d.ids["next"] {
 		t.Fatal("declaration count exceeded")
+	}
+}
+
+func TestMigrationCEAndAliases(t *testing.T) {
+	dir := historyRepo(t)
+	ctx := context.Background()
+	historyCard(t, dir, "tasks/todo/a.md", "---\nid: FIRST\nrelated: [SECOND, TASK-1]\n---\n")
+	historyCard(t, dir, "tasks/todo/b.md", "---\nid: TASK-001\nlegacy-id: SECOND\n---\n")
+	historyCommit(t, dir)
+	report, err := Scan(ctx, dir, "tasks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := func() (*Migration, error) {
+		return PlanWithReservations(ctx, dir, "tasks", "refs/heads/fixture", report, true)
+	}
+	if _, err := plan(); err == nil {
+		t.Fatal("missing reservations accepted")
+	}
+	ledger := filepath.Join(dir, ".git", "ce", "card-id-reservations")
+	if err := os.MkdirAll(ledger, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, raw := range map[string]string{"highest.json": `{"TASK":20}`, "issuance.log": `{"prefix":"PLAN","number":31,"checkout":"private"}`} {
+		if err := os.WriteFile(filepath.Join(ledger, name), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ReservationFloor == nil || *p.ReservationFloor != 31 || len(p.Changes) != 1 || p.Changes[0].To != "TASK-032" {
+		t.Fatalf("plan: %+v", p)
+	}
+	for _, pair := range [][2]string{{"FIRST", "TASK-32"}, {"SECOND", "TASK-001"}} {
+		a, err := p.Resolve(pair[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := p.Resolve(pair[1])
+		if err != nil || a != b || a.Legacy != pair[0] {
+			t.Fatalf("lookup: %+v %+v %v", a, b, err)
+		}
+	}
+	if _, err := p.Resolve("absent"); err == nil {
+		t.Fatal("unknown resolved")
+	}
+	if len(p.References) != 2 || !p.References[0].Internal || p.References[0].NewTarget != "TASK-001" || p.References[1].NewTarget != "TASK-1" {
+		t.Fatal(p.References)
+	}
+}
+
+func TestMigrationInvalidReservationsAndAliases(t *testing.T) {
+	for _, raw := range []string{`null`, `{"TASK":3,"TASK":5}`, `{"OTHER":4}`, `{"TASK":null}`, `{"TASK":1000}`, `{} {}`, `{"TASK":-1}`} {
+		if _, err := parseReservationFloor([]byte(raw), nil); err == nil {
+			t.Fatalf("accepted %q", raw)
+		}
+	}
+	for _, raw := range []string{`{}`, `{"prefix":"TASK","number":5,"number":2}`, "{\n", `{"prefix":"X","number":1}`} {
+		if _, err := parseReservationFloor([]byte(`{}`), []byte(raw)); err == nil {
+			t.Fatalf("accepted %q", raw)
+		}
+	}
+	if n, err := parseReservationFloor([]byte(`{"ISSUE":999}`), nil); err != nil || n != 999 {
+		t.Fatal(n, err)
+	}
+	for _, cards := range [][]migrationCard{
+		{{id: "TASK-1", legacy: "OLD"}, {id: "OLD"}},
+		{{id: "TASK-1", legacy: "OLD"}, {id: "TASK-2", legacy: "OLD"}},
+		{{id: "TASK-1", legacy: "TASK-002"}},
+		{{id: "LEGACY", legacy: "OLDER"}},
+		{{id: "TASK-1", legacy: "external:provider"}},
+	} {
+		if _, err := propose(Ref{}, nil, cards); err == nil {
+			t.Fatalf("accepted %+v", cards)
+		}
+	}
+}
+
+func TestMigrationProjectionDetectsLoss(t *testing.T) {
+	cards := []migrationCard{{id: "CARD-A", prefix: "TASK", links: map[string][]string{"depends-on": {"CARD-B", "CARD-B"}}}, {id: "CARD-B", prefix: "TASK"}}
+	p, err := propose(Ref{}, nil, cards)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.References[0].NewTarget = "TASK-001"
+	if p.verifyProjection(cards) == nil {
+		t.Fatal("wrong owner accepted")
+	}
+	p.References = p.References[1:]
+	if p.verifyProjection(cards) == nil {
+		t.Fatal("missing duplicate accepted")
 	}
 }

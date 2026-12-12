@@ -17,11 +17,33 @@ import (
 
 // Migration is a proposal against one immutable snapshot, never a reservation.
 type Migration struct {
-	Ref        Ref         `json:"ref"`
-	Cards      int         `json:"cards"`
-	Changes    []Rename    `json:"changes"`
-	References []Reference `json:"references"`
+	ReservationFloor *uint64     `json:"reservationFloor,omitempty"`
+	Identities       []Identity  `json:"identities"`
+	Ref              Ref         `json:"ref"`
+	Cards            int         `json:"cards"`
+	Changes          []Rename    `json:"changes"`
+	References       []Reference `json:"references"`
 }
+
+// Identity records the stable legacy spelling, current owner and proposed ID.
+type Identity struct {
+	Path    string `json:"path"`
+	Legacy  string `json:"legacy,omitempty"`
+	Current string `json:"current"`
+	Planned string `json:"planned"`
+}
+
+// Resolve accepts either spelling before and after migration.
+func (p *Migration) Resolve(raw string) (Identity, error) {
+	key := identityKey(raw)
+	for _, i := range p.Identities {
+		if raw != "" && (raw == i.Legacy || key == identityKey(i.Current) || key == identityKey(i.Planned)) {
+			return i, nil
+		}
+	}
+	return Identity{}, fmt.Errorf("unknown migration identity %q", raw)
+}
+
 type Rename struct {
 	Path string `json:"path"`
 	From string `json:"from"`
@@ -37,13 +59,17 @@ type Reference struct {
 	TargetKind string `json:"targetKind"`
 }
 type migrationCard struct {
-	path, id, prefix string
-	links            map[string][]string
+	path, id, prefix, legacy string
+	links                    map[string][]string
 }
 
 // PlanMigration reads the exact object captured in the history report, never
 // the caller's working tree or a ref looked up again after the scan.
 func PlanMigration(ctx context.Context, repo, board, ref string, history Report) (*Migration, error) {
+	return PlanWithReservations(ctx, repo, board, ref, history, false)
+}
+
+func PlanWithReservations(ctx context.Context, repo, board, ref string, history Report, useCE bool) (*Migration, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	var selected Ref
@@ -120,26 +146,38 @@ func PlanMigration(ctx context.Context, repo, board, ref string, history Report)
 		}
 		c := &cards[i]
 		i++
-		id, links, err := card.MigrationFields(body)
+		id, legacy, links, err := card.MigrationFields(body)
 		if err != nil {
 			return fmt.Errorf("%s: %w", c.path, err)
 		}
-		c.id, c.links = id, links
+		c.id, c.legacy, c.links = id, legacy, links
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	return proposeSnapshot(selected, history.IDs, cards, archive.ids, history.declared)
+	var floor *uint64
+	if useCE {
+		n, err := s.reservationFloor(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("CE reservations: %w", err)
+		}
+		floor = &n
+	}
+	return proposeSnapshot(selected, history.IDs, cards, archive.ids, history.declared, floor)
 }
 
 func propose(ref Ref, history []string, cards []migrationCard) (*Migration, error) {
-	return proposeSnapshot(ref, history, cards, nil, nil)
+	return proposeSnapshot(ref, history, cards, nil, nil, nil)
 }
 
-func proposeSnapshot(ref Ref, history []string, cards []migrationCard, archive, declared map[string]bool) (*Migration, error) {
+func proposeSnapshot(ref Ref, history []string, cards []migrationCard, archive, declared map[string]bool, reserved *uint64) (*Migration, error) {
 	p := &Migration{Ref: ref, Cards: len(cards), Changes: []Rename{}, References: []Reference{}}
 	var floor uint64
+	if reserved != nil {
+		floor = *reserved
+		p.ReservationFloor = reserved
+	}
 	// Reserve numerical space across kinds, even for an unresolved edge.
 	observe := func(raw string) string {
 		if id, err := cardid.Parse(raw); err == nil {
@@ -164,11 +202,27 @@ func proposeSnapshot(ref Ref, history []string, cards []migrationCard, archive, 
 			}
 		}
 	}
+	aliases := map[string]string{}
+	for _, c := range cards {
+		if c.legacy == "" {
+			continue
+		}
+		_, curErr := cardid.Parse(c.id)
+		_, taken := owners[c.legacy]
+		if curErr != nil || !validLegacy(c.legacy) || taken || archive[c.legacy] {
+			return nil, fmt.Errorf("ambiguous or invalid legacy-id %q in %s", c.legacy, c.path)
+		}
+		owners[c.legacy] = c.path
+		aliases[c.legacy] = c.id
+	}
 	sort.Slice(cards, func(i, j int) bool { return cards[i].id < cards[j].id })
 	renamed := map[string]string{}
 	for _, c := range cards {
 		if _, err := cardid.Parse(c.id); err == nil {
 			continue
+		}
+		if !validLegacy(c.id) || archive[c.id] {
+			return nil, fmt.Errorf("cannot preserve legacy-id %q in %s", c.id, c.path)
 		}
 		if floor >= cardid.MaxCardNumber {
 			return nil, cardid.ErrNumberSpaceFull
@@ -179,12 +233,20 @@ func proposeSnapshot(ref Ref, history []string, cards []migrationCard, archive, 
 		p.Changes = append(p.Changes, Rename{c.path, c.id, next})
 	}
 	translate := func(id string) string {
+		if current, ok := aliases[id]; ok {
+			return current
+		}
 		if s, ok := renamed[id]; ok {
 			return s
 		}
 		return id
 	}
 	for _, c := range cards {
+		legacy := c.legacy
+		if _, ok := renamed[c.id]; ok {
+			legacy = c.id
+		}
+		p.Identities = append(p.Identities, Identity{Path: c.path, Legacy: legacy, Current: c.id, Planned: translate(c.id)})
 		var fields []string
 		for key := range c.links {
 			fields = append(fields, key)
@@ -202,7 +264,62 @@ func proposeSnapshot(ref Ref, history []string, cards []migrationCard, archive, 
 			}
 		}
 	}
+	if err := p.verifyProjection(cards); err != nil {
+		return nil, err
+	}
 	return p, nil
+}
+
+// verifyProjection checks the entire proposed graph against its source. Keep
+// the original edge spelling even if two aliases resolve to the same owner.
+func (p *Migration) verifyProjection(cards []migrationCard) error {
+	if len(p.Identities) != len(cards) {
+		return errors.New("migration identity count changed")
+	}
+	reverse := map[string]string{}
+	forward := map[string]string{}
+	for i, id := range p.Identities {
+		key := identityKey(id.Planned)
+		if _, exists := reverse[key]; exists || id.Current != cards[i].id || id.Path != cards[i].path {
+			return fmt.Errorf("non-reversible identity %q", id.Planned)
+		}
+		reverse[key] = id.Current
+		forward[identityKey(id.Current)] = id.Planned
+		if id.Legacy != "" {
+			forward[id.Legacy] = id.Planned
+		}
+	}
+	type edge struct{ source, field, target string }
+	counts := map[edge]int{}
+	for _, c := range cards {
+		for field, targets := range c.links {
+			for _, target := range targets {
+				counts[edge{c.id, field, target}]++
+			}
+		}
+	}
+	for _, r := range p.References {
+		k := edge{r.Source, r.Field, r.Target}
+		if counts[k] == 0 || reverse[identityKey(r.NewSource)] != r.Source {
+			return fmt.Errorf("cannot reverse %s %s", r.Source, r.Field)
+		}
+		if r.Internal {
+			planned, ok := forward[identityKey(r.Target)]
+			if !ok || identityKey(planned) != identityKey(r.NewTarget) {
+				return fmt.Errorf("migration target changed: %s", r.Target)
+			}
+		} else if r.NewTarget != r.Target {
+			return fmt.Errorf("non-card reference changed: %s", r.Target)
+		}
+		counts[k]--
+		if counts[k] == 0 {
+			delete(counts, k)
+		}
+	}
+	if len(counts) != 0 {
+		return errors.New("migration lost references")
+	}
+	return nil
 }
 
 func identityKey(raw string) string {
@@ -210,6 +327,13 @@ func identityKey(raw string) string {
 		return id.Key()
 	}
 	return raw
+}
+
+var legacyName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+var reservedName = regexp.MustCompile(`(?i)^(?:true|false|null|yes|no|on|off|[0-9]+|(?:TASK|ISSUE|PLAN|BACKLOG)-[0-9]+)$`)
+
+func validLegacy(name string) bool {
+	return legacyName.MatchString(name) && !reservedName.MatchString(name)
 }
 
 var documentID = regexp.MustCompile(`^(ADR|REQ|CAP|SCENARIO)-[A-Za-z0-9][A-Za-z0-9._-]*$`)

@@ -139,6 +139,8 @@ func TestImportPlanRequiresPreview(t *testing.T) {
 	for _, args := range [][]string{
 		{"import-ids", "--repo", "repo", "--dir", "dest", "--plan-ref", "refs/heads/main", "--json"},
 		{"import-ids", "--repo", "repo", "--preview", "--plan-ref=", "--json"},
+		{"import-ids", "--repo", "repo", "--preview", "--lookup", "OLD", "--json"},
+		{"import-ids", "--repo", "repo", "--dir", "target", "--ce-reservations", "--json"},
 	} {
 		var out, diag bytes.Buffer
 		if code := runImportIDs(args, &out, &diag); code != 2 || out.Len() != 0 || !strings.Contains(diag.String(), "--plan-ref") {
