@@ -136,3 +136,7 @@ release-candidate-verify:
 		echo "release-candidate-verify: 재현 빌드가 저장된 아티팩트와 다릅니다 (SHA-256, source revision, 플랫폼 필드 또는 파일 구성 불일치)" >&2; \
 		exit 1; \
 	fi
+
+.PHONY: verify-skill-release
+verify-skill-release:
+	@bash scripts/verify-skill-release.sh
