@@ -81,8 +81,10 @@ changing the source's workflow state. Uncertainty is not exhaustion.
 
 ### Insert a plan prerequisite
 
-Only explicit `extraction-mode: plan-prerequisite` permits a nonempty
-`blocks` list. Reject unknown modes. Require a plan source, a current
+For prerequisite insertion the proposed child must include two additional
+frontmatter fields: `extraction-mode: plan-prerequisite` and
+`prerequisite-for` with the target ID. Reject either field alone, unknown
+modes and nonempty `blocks` outside this explicit mode. Require a plan source, a current
 unambiguous graph, and exactly one existing direct child as both
 `prerequisite-for` and the sole blocked target. Its prior prerequisites must
 all be terminal. The proposed child's `depends-on` stays empty. Reject
