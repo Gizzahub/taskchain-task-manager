@@ -40,11 +40,13 @@ a closed card, empty queue or exhausted budget as success evidence.
 
 ## Select the next outcome
 
-1. Honor explicit cancellation immediately. Report stopped and preserve state.
+1. On cancellation admit no further work. Preserve the in-flight observation
+   at the host's safe stopping boundary and report stopped.
 2. If every required criterion is proven, report achieved and stop, even if
    optional improvements remain or the final attempt consumed the budget.
 3. If a goal-wide limit is exhausted, report budget exhausted and unmet criteria.
-4. If an authorized unit can advance the goal within its limits, continue.
+4. Apply [queue stop rules](execution.md) before considering a new unit.
+   If an authorized unit can advance the goal within those limits, continue.
    List blocked siblings separately. A units-only limit affects that unit alone.
 5. Otherwise report decision required for outstanding user choices or blocked
    for missing evidence, dependencies, ownership or external conditions.
