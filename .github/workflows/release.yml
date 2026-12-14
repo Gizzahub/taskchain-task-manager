@@ -1,0 +1,56 @@
+name: verified-release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable tag with a reviewed contract and unpublished draft
+        required: true
+        type: string
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+concurrency:
+  group: verified-release
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: github.repository == 'Gizzahub/taskchain-task-manager' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Checkout signing revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Verify tag, reviewed contract and unique draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-draft.sh draft
+      - name: Attest verified assets
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: |
+            build/release-signing/verified/taskchain-task-manager-darwin-arm64
+            build/release-signing/verified/taskchain-task-manager-linux-amd64
+            build/release-signing/verified/taskchain-task-manager-linux-arm64
+            build/release-signing/verified/SHA256SUMS
+            build/release-signing/verified/provenance.json
+          predicate-type: https://github.com/Gizzahub/taskchain-task-manager/verified-release/v2
+          predicate-path: build/release-signing/verified/provenance.json
+          create-storage-record: false
+      - name: Verify bundle and recheck draft before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          ATTESTATION_ID: ${{ steps.attest.outputs.attestation-id }}
+        run: bash scripts/release-draft.sh publish

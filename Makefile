@@ -140,3 +140,7 @@ release-candidate-verify:
 .PHONY: verify-skill-release
 verify-skill-release:
 	@bash scripts/verify-skill-release.sh
+
+.PHONY: prepare-release
+prepare-release:
+	@bash scripts/release-draft.sh prepare

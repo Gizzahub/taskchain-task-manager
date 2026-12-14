@@ -178,3 +178,48 @@ install taskchain-task-manager-darwin-arm64 ~/bin/taskchain-task-manager
 ```
 
 `install`의 목적 경로는 예시입니다. `PATH`에 있는 디렉터리를 직접 선택하세요.
+
+## 새 안정 버전의 초안 검증과 서명
+
+기존 v0.1.0의 계약과 워크플로는 그대로 둡니다. 새 버전은 별도
+[수동 워크플로](../.github/workflows/release.yml)와
+[초안 검증 스크립트](../scripts/release-draft.sh)를 사용합니다.
+이 절차는 태그나 초안을 생성하거나 기존 자산을 덮어쓰지 않습니다.
+
+### 후보와 계약 준비
+
+1. 버전과 소스 커밋을 확정하고 깨끗한 checkout에서 CLI 후보를 빌드합니다.
+   앞서 설명한 스킬 설치·복원 검증도 같은 커밋에서 실행합니다.
+2. Bash, Git, Go, jq, shasum을 사용할 수 있는 빌드 호스트에서 다음을 실행합니다.
+   RELEASE_TAG에는 승인된 vX.Y.Z 형식의 안정 버전을 지정합니다.
+
+```sh
+set -eu
+: "${RELEASE_TAG:?set the approved stable tag}"
+make release-candidate
+make prepare-release RELEASE_TAG="$RELEASE_TAG"
+```
+
+3. 준비 명령은 후보를 다시 빌드해 대조하고 build/public-버전 디렉터리에
+   세 바이너리와 SHA256SUMS, provenance.json을 만듭니다. 이미 있는 출력은 거절합니다.
+   소스 커밋, 소스 트리, 스킬 트리, 도구 버전, 크기와 SHA-256을 검토합니다.
+   provenance.json의 바이트를 그대로 docs/releases/버전.json으로 별도 커밋합니다.
+   예를 들어 파일명의 버전 부분에는 태그의 v까지 포함합니다.
+4. 배포 담당자는 태그가 가리키는 커밋과 초안의 target_commitish를 계약의 전체 소스
+   커밋으로 맞춥니다. 같은 태그의 비공개 일반 릴리스 초안 하나에 위 다섯 파일만 올립니다.
+   계약과 워크플로를 포함하는 서명 커밋은 해당 소스 커밋의 후손이어야 합니다.
+
+### 공개 경계와 복구
+
+저장소의 master에서 verified-release를 태그로 수동 실행하면 검증 성공 후 **공개됩니다**.
+사전 확인만 필요할 때는 로컬 준비 단계에서 멈춥니다. 서명 단계에서는 빌드하지 않습니다.
+원격 태그와 로컬 태그, 초안 ID, 제목·본문, 파일 목록과 원본 바이트를 확인합니다.
+다섯 파일을 함께 증명한 bundle.json을 추가한 뒤 다시 내려받아 검증하고 공개합니다.
+공개 후에도 동일한 파일과 증명을 대조합니다. 새 증명의 predicate는
+https://github.com/Gizzahub/taskchain-task-manager/verified-release/v2 이고
+서명 워크플로는 .github/workflows/release.yml입니다.
+
+실패 시 태그와 릴리스 ID, 공개 여부, 여섯 파일의 상태를 먼저 대조합니다.
+bundle.json이 이미 있으면 재실행으로 교체할 수 없습니다. 공개 전 실패한 경우 담당자가
+서명 증거와 차이를 확인하고 초안을 정리한 뒤 다시 검토합니다. 공개 후 검증 실패는
+이미 공개된 상태로 보고하고 같은 태그를 재사용하거나 자동으로 다시 게시하지 않습니다.
