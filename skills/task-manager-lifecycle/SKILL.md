@@ -1,6 +1,6 @@
 ---
 name: task-manager-lifecycle
-description: Choose and manage TaskChain task execution purposes and their isolated branches, worktrees, and terminal outcomes.
+description: Manage isolated TaskChain branches and worktrees, choose an execution purpose, or preserve and discard worktrees.
 ---
 
 # Task Manager execution lifecycle
@@ -14,6 +14,14 @@ Require `taskchain-task-manager` and `git` on `PATH`, plus the repository's conf
 task runtime and integration provider for delivery work. Keep the task's canonical
 authoring files and acceptance evidence in the repository they belong to. Do not
 write into an installed skill bundle.
+
+## Route decisions about the work itself
+
+For resuming approved work, verifying a queue item, recovering a blocked
+card or finalizing a done card, follow the [autonomous delivery skill](../task-manager-autonomous/SKILL.md)
+before deciding what may run. A worktree state alone cannot settle those
+questions. If that skill is unavailable, report the missing procedure.
+Use this lifecycle only for the isolated execution steps the decision requires.
 
 ## Choose a purpose
 
