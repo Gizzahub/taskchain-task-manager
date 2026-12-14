@@ -1,6 +1,6 @@
 ---
 name: task-manager-discovery
-description: Compare scoped requirements with implementation evidence and existing cards. Use for read-only gap analysis, unfinished work, duplicate candidates and decisions before planning.
+description: Compare scoped requirements with implementation evidence and existing cards. Use for read-only gap analysis, unfinished work, duplicate candidates, explicit child extraction proposals and decisions before planning.
 ---
 
 # Discover remaining work
@@ -39,10 +39,59 @@ and version differences before classifying. Use one primary finding per criterio
 | unknown | Evidence is inaccessible, stale or insufficient | Specify the next observation |
 
 Match by repository, target behavior and acceptance scope before comparing
-titles. Reuse an unambiguous matching card. For a closed match with a current
+titles. Apply only host-authorized normalization and equivalence. Without
+a rule, report possible matches separately. Reuse an unambiguous matching card. For a closed match with a current
 gap report the discrepancy without reopening it. Where coverage is incomplete
 or candidates overlap, require reconciliation before proposing a new card.
 Keep implementation status and card coverage separate.
+
+## Optional extraction proposals
+
+Use this branch only when the caller requests extraction. Ordinary gap
+analysis, including reading cards as evidence, does not extract children.
+Require supplied source material, extraction rules, candidate schema and
+equivalence policy. Block extraction when any is missing. Cite the source
+observation for every candidate. Return unique candidates, explicit duplicate
+links, exclusions and unresolved matches. Preserve all original references.
+Do not merge uncertain matches or turn inferred improvements into work.
+
+### Extract one child from a card
+
+Use only with a host that declares this card contract. Require literal
+`extractable: true` on the source. Missing or non-true values block extraction.
+Check the current source revision and host-provided identity and path evidence.
+Reject existing IDs or paths, traversal, symlinks and out-of-scope paths.
+Do not substitute a fresh identity to resolve a collision.
+
+Propose one minimal executable child and no follow-ups. The host supplies
+reserved values and validates the complete shape. Never allocate IDs or
+invent missing values. Require these fields for the proposed child:
+
+- `task-id`, `title`, `type`, `priority`, `effort`, `created-at`
+- `source`, `split-from`, `parent`, `allowed-paths`, `verification`
+- `decomposable`, `depends-on`, `blocks`
+
+Require nonempty verification, `decomposable: false` and empty dependency
+lists for ordinary extraction. A plan must be its child's parent. Backlog
+and decision sources may have a null parent. Only the controller may create
+the child and reconcile parent membership atomically. If the source is
+demonstrably exhausted, return no child and propose only `extraction-complete`
+and `extracted-at` metadata. The controller clears extractability without
+changing the source's workflow state. Uncertainty is not exhaustion.
+
+### Insert a plan prerequisite
+
+Only explicit `extraction-mode: plan-prerequisite` permits a nonempty
+`blocks` list. Reject unknown modes. Require a plan source, a current
+unambiguous graph, and exactly one existing direct child as both
+`prerequisite-for` and the sole blocked target. Its prior prerequisites must
+all be terminal. The proposed child's `depends-on` stays empty. Reject
+self-edges and cycles. Propose the reciprocal addition to the target's
+`depends-on`. Leave the child, plan, target and evidence for one atomic
+controller update. If the host cannot validate or apply this contract, report
+the missing capability. Never emulate it with separate writes.
+
+Return the proposal or a blocked reason and next host action, then stop.
 
 ## Hand off to planning
 
@@ -68,3 +117,13 @@ Expected rows (abbreviated):
 - R3 / conflict / present both retention rules to the product owner.
 
 Repeated analysis yields the same references and leaves the board unchanged.
+
+### Extraction variations
+
+- Two observations share a title but refer to different repositories. Keep
+  them separate unless the supplied rule establishes equivalence.
+- A plan explicitly allows extraction and its direct child B has no prior
+  prerequisites. In prerequisite mode propose one new predecessor for B and
+  the reciprocal edge. Reject a grandchild or an unresolved prerequisite.
+- With no extraction flag, block even if work remains. With admission and
+  verified exhaustion, propose metadata only. Neither case creates a card.

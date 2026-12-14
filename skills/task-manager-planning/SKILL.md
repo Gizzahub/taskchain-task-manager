@@ -1,6 +1,6 @@
 ---
 name: task-manager-planning
-description: Turn scoped findings and cards into ordered, independently verifiable delivery units. Use to plan batches, analyze dependencies and isolate blocked work without executing it.
+description: Turn scoped findings and cards into ordered, independently verifiable delivery units. Use to propose a successor plan for an eligible card, plan batches, analyze dependencies and isolate blocked work without executing it.
 ---
 
 # Plan delivery units
@@ -9,6 +9,47 @@ Use a [discovery report](../task-manager-discovery/SKILL.md) or equivalent
 caller-supplied evidence. Return a proposed plan only. Keep the existing board
 as the source of task state. Do not claim work, write files, run card commands
 or infer execution, integration or deployment permission.
+
+## Optional successor plan for one todo
+
+Use this separate path for a request to replace a source todo with a plan.
+Ordinary grouping preserves the cards and needs no replacement. Never treat
+a large estimate as permission to split a card. If replacement is blocked,
+do not simulate it through ordinary grouping.
+
+Before designing units, require all of the following:
+
+- The host supplies the current todo, scope, schema and admission evidence.
+  The source explicitly declares `decomposable: true`.
+- The host explicitly requests decomposition of that particular todo.
+- The host assigned this role as independent judge. Neither the source
+  author nor its executor may act as judge. Do not self-appoint.
+- The source has no incoming or outgoing dependency edges. Unknown reverse
+  references or stale evidence block the proposal. Do not migrate edges.
+
+Propose exactly one successor plan with `title`, `type`, `priority`, `scope`,
+`target-date` and `extractable`. Use `## Goal` for the goal and explicit
+plan-level criteria, and `## Proposed Child Units` for the bounded units.
+For each unit supply `title`, `outcome`, `allowed-paths`, `verification` and
+`source-criteria`. Keep each unit independently executable within the source
+scope. Do not introduce dependency edges.
+
+Account for each source completion criterion exactly once across child units
+and explicit plan-level criteria. Reject omissions, double assignments,
+out-of-scope work, unexecutable units and nonempty follow-ups. Report the
+specific reason and next host action on refusal. On success return only the
+semantic proposal for an atomic todo-to-superseded transition and successor
+creation by the controller. Leave identifiers, storage paths, parent and child
+links, counts, progress, supersession metadata, hashes and receipts entirely
+to that controller. Do not emit placeholders. Stop before scheduling or writing.
+
+### Coverage example
+
+For an admitted edge-free todo requiring CSV export (R1), JSON export (R2)
+and matching row counts (R3), assign R1 and R2 to separate format units.
+Keep the cross-format R3 check in the plan goal. Omitting R3 or assigning it
+again to a child blocks the proposal. A reverse dependency or a judge who
+authored the todo blocks design even if the proposed coverage looks complete.
 
 ## Establish authority before grouping
 
