@@ -106,6 +106,10 @@ func Maintain(ctx context.Context, root string, req MaintenanceRequest) (Mainten
 		if !req.Apply {
 			return nil
 		}
+		location, err := maintenanceLocation(root, plan.Board)
+		if err != nil {
+			return err
+		}
 		files, err := replacementCards(root, req.FilesDir, plan)
 		if err != nil {
 			return err
@@ -124,7 +128,7 @@ func Maintain(ctx context.Context, root string, req MaintenanceRequest) (Mainten
 			return err
 		}
 		exchanged, err := exchangeBoard(exchangeRequest{
-			Root: root, Plan: plan, Files: files, Receipt: receipt,
+			Root: root, Plan: plan, Files: files, Receipt: receipt, External: location.external,
 			Precondition: func() error {
 				if _, statErr := os.Stat(lockPath); statErr != nil {
 					return fmt.Errorf("mutation lock lost before exchange: %w", statErr)
@@ -140,11 +144,18 @@ func Maintain(ctx context.Context, root string, req MaintenanceRequest) (Mainten
 				if headErr != nil || again != plan.Repository.Base {
 					return fmt.Errorf("git HEAD drifted before exchange")
 				}
+				current, err := maintenanceLocation(root, plan.Board)
+				if err != nil {
+					return err
+				}
+				if current != location {
+					return fmt.Errorf("board policy changed before exchange")
+				}
 				return verifyLiveBefore(root, plan.Before)
 			},
 		})
 		result.Stage = exchanged.Stage
-		result.ReceiptPath = filepath.ToSlash(filepath.Join(plan.Board, receiptName))
+		result.ReceiptPath = location.path
 		result.Committed = exchanged.Committed
 		return err
 	})

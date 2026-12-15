@@ -16,6 +16,7 @@ type exchangeRequest struct {
 	Plan         MaintenancePlan
 	Files        map[string][]byte
 	Receipt      []byte
+	External     bool
 	Precondition func() error
 }
 
@@ -24,8 +25,8 @@ type exchangeResult struct {
 	Stage     string
 }
 
-// exchangeBoard copies the board to a sibling stage, writes the receipt inside
-// that stage, and swaps the two directories. There is no two-rename fallback.
+// exchangeBoard copies the board to a sibling stage, stages a receipt,
+// and swaps the two directories before publishing an external receipt. There is no two-rename fallback.
 // After a successful swap, a later error is ErrCommitted.
 func exchangeBoard(req exchangeRequest) (exchangeResult, error) {
 	if req.Precondition == nil {
@@ -78,26 +79,49 @@ func exchangeBoard(req exchangeRequest) (exchangeResult, error) {
 			return result, fmt.Errorf("stage board retained after failure: write staged card %s: %w", path, err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(stage, receiptName), req.Receipt, 0o600); err != nil {
-		return result, fmt.Errorf("stage board retained after failure: write staged receipt: %w", err)
+	if !req.External {
+		if err := os.WriteFile(filepath.Join(stage, receiptName), req.Receipt, 0o600); err != nil {
+			return result, fmt.Errorf("stage board retained after failure: write staged receipt: %w", err)
+		}
 	}
 	if TestingBeforeExchange != nil {
 		TestingBeforeExchange()
-	}
-	if err := req.Precondition(); err != nil {
-		return result, fmt.Errorf("caller precondition: %w", err)
 	}
 	parentFD, err := os.Open(parent)
 	if err != nil {
 		return result, err
 	}
 	defer func() { _ = parentFD.Close() }()
-	if err := exchangeDirectories(int(parentFD.Fd()), filepath.Base(board), filepath.Base(stage)); err != nil {
+	var pending *pendingReceipt
+	if req.External {
+		pending, err = prepareReceipt(req.Root, board, req.Receipt)
+		if err != nil {
+			return result, fmt.Errorf("prepare external receipt: %w", err)
+		}
+		defer pending.dir.Close()
+	}
+	exchange := func() error {
+		if err := req.Precondition(); err != nil {
+			return fmt.Errorf("caller precondition: %w", err)
+		}
+		return exchangeDirectories(int(parentFD.Fd()), filepath.Base(board), filepath.Base(stage))
+	}
+	if err := exchange(); err != nil {
+		if pending != nil {
+			if removeErr := pending.discard(); removeErr != nil {
+				return result, fmt.Errorf("exchange board: %w; retained pending receipt: %w", err, removeErr)
+			}
+		}
 		return result, fmt.Errorf("exchange board: %w", err)
 	}
 	result.Committed = true
 	if err := parentFD.Sync(); err != nil {
 		return result, fmt.Errorf("%w: sync exchanged board parent: %v", ErrCommitted, err)
+	}
+	if pending != nil {
+		if err := pending.publish(); err != nil {
+			return result, fmt.Errorf("%w: publish external receipt: %v", ErrCommitted, err)
+		}
 	}
 	if TestingAfterExchange != nil {
 		if err := TestingAfterExchange(); err != nil {

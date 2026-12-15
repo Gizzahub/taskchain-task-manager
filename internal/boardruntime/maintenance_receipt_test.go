@@ -1,0 +1,142 @@
+package boardruntime
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
+)
+
+func TestMaintenanceReceiptPolicy(t *testing.T) {
+	root := t.TempDir()
+	board := filepath.Join(root, "backlog")
+	if err := os.Mkdir(board, 0755); err != nil {
+		t.Fatal(err)
+	}
+	loc, err := maintenanceLocation(root, "backlog")
+	if err != nil || loc.external || loc.path != "backlog/.ce-maintenance-receipt.json" {
+		t.Fatalf("legacy: %+v %v", loc, err)
+	}
+	if err := os.WriteFile(filepath.Join(board, ".task-manager-policy.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := maintenanceLocation(root, "backlog"); err == nil {
+		t.Fatal("orphan policy accepted")
+	}
+	v5, err := os.ReadFile("../boardpolicy/testdata/file-roles-v5/policy.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range [][]byte{[]byte("schema-version: 4\nboard-policy:\n  modules: []\n  file-roles:\n    enabled: true\n    projections: []\n    guidance: [AGENTS.md]\n    templates: []\n"), v5} {
+		p, err := boardpolicy.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		loc, err := locationForPolicy("backlog", p)
+		if err != nil || !loc.external || loc.path != "docs/board-maintenance-receipt.json" {
+			t.Fatalf("adopted: %+v %v", loc, err)
+		}
+		if _, err := locationForPolicy("docs", p); err == nil {
+			t.Fatal("receipt inside board")
+		}
+	}
+}
+
+func TestMaintenanceExternalExchange(t *testing.T) {
+	for _, mode := range []string{"success", "legacy", "conflict", "symlink", "pending", "drift", "committed"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			board := filepath.Join(root, "tasks")
+			docs := filepath.Join(root, "docs")
+			if err := os.Mkdir(board, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "symlink" {
+				if err := os.Symlink(t.TempDir(), docs); err != nil {
+					t.Fatal(err)
+				}
+			} else if mode == "conflict" || mode == "pending" {
+				if err := os.Mkdir(docs, 0755); err != nil {
+					t.Fatal(err)
+				}
+				name := externalReceipt
+				if mode == "pending" {
+					name = pendingName
+				}
+				if err := os.WriteFile(filepath.Join(docs, name), []byte("prior"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if mode == "committed" {
+				TestingAfterExchange = func() error { return errors.New("interrupted") }
+				t.Cleanup(func() { TestingAfterExchange = nil })
+			}
+			req := exchangeRequest{Root: root, Plan: MaintenancePlan{Board: "tasks"}, Receipt: []byte("receipt"), External: mode != "legacy", Files: map[string][]byte{"tasks/new.md": []byte("new")}, Precondition: func() error {
+				if mode == "drift" {
+					return errors.New("changed")
+				}
+				return nil
+			}}
+			result, err := exchangeBoard(req)
+			if errors.Is(err, ErrUnsupported) {
+				t.Skip(err)
+			}
+			if mode != "success" && mode != "legacy" && mode != "committed" {
+				if err == nil || result.Committed {
+					t.Fatalf("expected refusal: %+v %v", result, err)
+				}
+				if _, err := os.Stat(filepath.Join(board, "new.md")); !os.IsNotExist(err) {
+					t.Fatal("board modified")
+				}
+				if mode == "drift" {
+					if _, err := os.Lstat(filepath.Join(docs, pendingName)); !os.IsNotExist(err) {
+						t.Fatal("stale pending receipt")
+					}
+				}
+				return
+			}
+			if !result.Committed || (mode == "committed" && !errors.Is(err, ErrCommitted)) || (mode != "committed" && err != nil) {
+				t.Fatalf("%+v %v", result, err)
+			}
+			want, absent := filepath.Join(docs, externalReceipt), filepath.Join(board, receiptName)
+			if mode == "legacy" {
+				want, absent = absent, want
+			}
+			if data, err := os.ReadFile(want); err != nil || string(data) != "receipt" {
+				t.Fatalf("receipt %q %v", data, err)
+			}
+			if _, err := os.Lstat(absent); !os.IsNotExist(err) {
+				t.Fatal("wrong receipt location")
+			}
+			if _, err := os.Lstat(filepath.Join(docs, pendingName)); !os.IsNotExist(err) {
+				t.Fatal("left pending receipt")
+			}
+		})
+	}
+}
+
+func TestMaintenanceReceiptPublicationConflict(t *testing.T) {
+	root := t.TempDir()
+	board := filepath.Join(root, "tasks")
+	if err := os.Mkdir(board, 0755); err != nil {
+		t.Fatal(err)
+	}
+	p, err := prepareReceipt(root, board, []byte("pending"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.dir.Close()
+	if err := os.WriteFile(filepath.Join(root, "docs", externalReceipt), []byte("prior"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.publish(); err == nil {
+		t.Fatal("overwrote receipt")
+	}
+	for name, want := range map[string]string{externalReceipt: "prior", pendingName: "pending"} {
+		if got, err := p.dir.ReadFile(name); err != nil || string(got) != want {
+			t.Fatalf("%s %q %v", name, got, err)
+		}
+	}
+}
