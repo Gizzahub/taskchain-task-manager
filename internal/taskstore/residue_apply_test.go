@@ -5,8 +5,47 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardfiles"
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 )
+
+func TestResiduePreservesWriterAfterScan(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "todo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	policy := residueApplyPolicy(t)
+	plan, err := boardfiles.ResidueRoot(root, policy)
+	if err != nil || plan.Refuse != "" || len(plan.Dirs) != 1 || plan.Dirs[0] != "todo" {
+		t.Fatalf("expected empty todo in plan: %+v, %v", plan, err)
+	}
+
+	// Place the competing write exactly between discovery and removal.
+	card := filepath.Join(dir, "todo", "1-new.md")
+	const content = "# New card\n"
+	written := make(chan error, 1)
+	go func() { written <- os.WriteFile(card, []byte(content), 0o644) }()
+	if err := <-written; err != nil {
+		t.Fatal(err)
+	}
+	var out ResidueOutcome
+	failures := removeResiduePaths(root, plan.Files, plan.Dirs, &out)
+	if len(failures) != 0 || len(out.Removed) != 0 || len(out.Warnings) != 1 ||
+		out.Warnings[0].Path != "todo" || out.Warnings[0].Cause != "directory is not empty" {
+		t.Fatalf("expected a nonempty directory warning: %+v, failures %v", out, failures)
+	}
+	if warnings := pruneEmptyParents(root, "todo", policy); len(warnings) != 0 {
+		t.Fatalf("writer pruning should stop quietly: %v", warnings)
+	}
+	if data, err := os.ReadFile(card); err != nil || string(data) != content {
+		t.Fatalf("competing write changed: %q, %v", data, err)
+	}
+}
 
 func TestRemoveResidueDeletesGitkeepThenEmptyDirectory(t *testing.T) {
 	dir := t.TempDir()

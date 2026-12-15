@@ -25,18 +25,13 @@ func TestMaintenanceReceiptPolicy(t *testing.T) {
 	if _, err := maintenanceLocation(root, "backlog"); err == nil {
 		t.Fatal("orphan policy accepted")
 	}
-	v5, err := os.ReadFile("../boardpolicy/testdata/file-roles-v5/policy.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, raw := range [][]byte{[]byte("schema-version: 4\nboard-policy:\n  modules: []\n  file-roles:\n    enabled: true\n    projections: []\n    guidance: [AGENTS.md]\n    templates: []\n"), v5} {
-		p, err := boardpolicy.Parse(raw)
-		if err != nil {
-			t.Fatal(err)
+	for name, p := range receiptPolicies(t) {
+		if name == "legacy" {
+			continue
 		}
 		loc, err := locationForPolicy("backlog", p)
 		if err != nil || !loc.external || loc.path != "docs/board-maintenance-receipt.json" {
-			t.Fatalf("adopted: %+v %v", loc, err)
+			t.Fatalf("%s: %+v %v", name, loc, err)
 		}
 		if _, err := locationForPolicy("docs", p); err == nil {
 			t.Fatal("receipt inside board")
@@ -44,9 +39,35 @@ func TestMaintenanceReceiptPolicy(t *testing.T) {
 	}
 }
 
+func receiptPolicies(t *testing.T) map[string]boardpolicy.Policy {
+	t.Helper()
+	v5, err := os.ReadFile("../boardpolicy/testdata/file-roles-v5/policy.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	policies := map[string]boardpolicy.Policy{"legacy": boardpolicy.Default()}
+	for name, raw := range map[string][]byte{"v4": []byte("schema-version: 4\nboard-policy:\n  modules: []\n  file-roles:\n    enabled: true\n    projections: []\n    guidance: [AGENTS.md]\n    templates: []\n"), "v5": v5} {
+		p, err := boardpolicy.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		policies[name] = p
+	}
+	return policies
+}
+
 func TestMaintenanceExternalExchange(t *testing.T) {
-	for _, mode := range []string{"success", "legacy", "conflict", "symlink", "pending", "drift", "committed"} {
+	policies := receiptPolicies(t)
+	for _, mode := range []string{"v4", "v5", "legacy", "conflict", "symlink", "pending", "drift", "committed"} {
 		t.Run(mode, func(t *testing.T) {
+			policy, success := policies[mode]
+			if !success {
+				policy = policies["v5"]
+			}
+			location, err := locationForPolicy("tasks", policy)
+			if err != nil {
+				t.Fatal(err)
+			}
 			root := t.TempDir()
 			board := filepath.Join(root, "tasks")
 			docs := filepath.Join(root, "docs")
@@ -73,7 +94,7 @@ func TestMaintenanceExternalExchange(t *testing.T) {
 				TestingAfterExchange = func() error { return errors.New("interrupted") }
 				t.Cleanup(func() { TestingAfterExchange = nil })
 			}
-			req := exchangeRequest{Root: root, Plan: MaintenancePlan{Board: "tasks"}, Receipt: []byte("receipt"), External: mode != "legacy", Files: map[string][]byte{"tasks/new.md": []byte("new")}, Precondition: func() error {
+			req := exchangeRequest{Root: root, Plan: MaintenancePlan{Board: "tasks"}, Receipt: []byte("receipt"), External: location.external, Files: map[string][]byte{"tasks/new.md": []byte("new")}, Precondition: func() error {
 				if mode == "drift" {
 					return errors.New("changed")
 				}
@@ -83,7 +104,7 @@ func TestMaintenanceExternalExchange(t *testing.T) {
 			if errors.Is(err, ErrUnsupported) {
 				t.Skip(err)
 			}
-			if mode != "success" && mode != "legacy" && mode != "committed" {
+			if !success && mode != "committed" {
 				if err == nil || result.Committed {
 					t.Fatalf("expected refusal: %+v %v", result, err)
 				}
@@ -100,7 +121,7 @@ func TestMaintenanceExternalExchange(t *testing.T) {
 			if !result.Committed || (mode == "committed" && !errors.Is(err, ErrCommitted)) || (mode != "committed" && err != nil) {
 				t.Fatalf("%+v %v", result, err)
 			}
-			want, absent := filepath.Join(docs, externalReceipt), filepath.Join(board, receiptName)
+			want, absent := filepath.Join(docs, "board-maintenance-receipt.json"), filepath.Join(board, ".ce-maintenance-receipt.json")
 			if mode == "legacy" {
 				want, absent = absent, want
 			}
