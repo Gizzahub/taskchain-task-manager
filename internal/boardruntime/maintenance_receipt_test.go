@@ -232,3 +232,75 @@ func TestMaintenanceReceiptRestart(t *testing.T) {
 		})
 	}
 }
+
+func TestMaintenanceReceiptDirectoryReplacement(t *testing.T) {
+	for _, phase := range []string{"before-exchange", "before-link", "after-link", "symlink"} {
+		t.Run(phase, func(t *testing.T) {
+			root := t.TempDir()
+			board := filepath.Join(root, "tasks")
+			docs := filepath.Join(root, "docs")
+			moved := filepath.Join(root, "moved")
+			if err := os.Mkdir(board, 0755); err != nil {
+				t.Fatal(err)
+			}
+			replace := func() error {
+				if err := os.Rename(docs, moved); err != nil {
+					return err
+				}
+				if phase == "symlink" {
+					return os.Symlink(moved, docs)
+				}
+				return os.Mkdir(docs, 0755)
+			}
+			if phase == "before-link" || phase == "symlink" {
+				p, err := prepareReceipt(root, board, t.TempDir(), []byte("receipt"))
+				if errors.Is(err, ErrUnsupported) {
+					t.Skip(err)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer p.dir.Close()
+				if err := replace(); err != nil {
+					t.Fatal(err)
+				}
+				if err := p.publish(); err == nil {
+					t.Fatal("published into detached directory")
+				}
+				if _, err := os.Lstat(filepath.Join(moved, p.name)); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Lstat(filepath.Join(moved, externalReceipt)); !os.IsNotExist(err) {
+					t.Fatal("unexpected detached publication")
+				}
+				return
+			}
+			pre := func() error { return nil }
+			if phase == "before-exchange" {
+				pre = replace
+			} else {
+				TestingAfterExchange = replace
+				t.Cleanup(func() { TestingAfterExchange = nil })
+			}
+			original, err := os.Stat(board)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := exchangeBoard(exchangeRequest{Root: root, Plan: MaintenancePlan{Board: "tasks"}, Receipt: []byte("receipt"), External: true, Precondition: pre})
+			if errors.Is(err, ErrUnsupported) {
+				t.Skip(err)
+			}
+			committed := phase == "after-link"
+			if err == nil || result.Committed != committed || errors.Is(err, ErrCommitted) != committed {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+			current, err := os.Stat(board)
+			if err != nil || os.SameFile(original, current) == committed {
+				t.Fatalf("unexpected board identity: %v", err)
+			}
+			if _, err := os.Lstat(filepath.Join(docs, externalReceipt)); !os.IsNotExist(err) {
+				t.Fatal("unexpected replacement receipt")
+			}
+		})
+	}
+}

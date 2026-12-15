@@ -104,6 +104,11 @@ func exchangeBoard(req exchangeRequest) (exchangeResult, error) {
 		if err := req.Precondition(); err != nil {
 			return fmt.Errorf("caller precondition: %w", err)
 		}
+		if pending != nil {
+			if err := pending.check(); err != nil {
+				return err
+			}
+		}
 		return exchangeDirectories(int(parentFD.Fd()), filepath.Base(board), filepath.Base(stage))
 	}
 	if err := exchange(); err != nil {
@@ -126,6 +131,11 @@ func exchangeBoard(req exchangeRequest) (exchangeResult, error) {
 	if TestingAfterExchange != nil {
 		if err := TestingAfterExchange(); err != nil {
 			return result, fmt.Errorf("%w: %v", ErrCommitted, err)
+		}
+	}
+	if pending != nil {
+		if err := pending.checkPublished(); err != nil {
+			return result, fmt.Errorf("%w: verify published receipt: %v", ErrCommitted, err)
 		}
 	}
 	return result, nil

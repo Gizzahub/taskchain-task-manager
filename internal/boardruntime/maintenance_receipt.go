@@ -141,7 +141,41 @@ func (p *pendingReceipt) sync() error {
 	return d.Sync()
 }
 
+// An open Root survives rename. Its contents alone cannot establish that the
+// receipt is still reachable at the repository path returned to the caller.
+func checkReceiptDir(dir *os.Root) error {
+	held, err := dir.Stat(".")
+	if err != nil {
+		return err
+	}
+	live, err := os.Lstat(dir.Name())
+	if err != nil {
+		return fmt.Errorf("receipt directory unavailable: %w", err)
+	}
+	if !live.IsDir() || !os.SameFile(held, live) {
+		return fmt.Errorf("receipt directory changed")
+	}
+	return nil
+}
+
+func (p *pendingReceipt) checkPublished() error {
+	if err := checkReceiptDir(p.dir); err != nil {
+		return err
+	}
+	final, err := os.Lstat(filepath.Join(p.dir.Name(), externalReceipt))
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(final, p.info) {
+		return fmt.Errorf("published receipt changed")
+	}
+	return checkReceiptDir(p.dir)
+}
+
 func (p *pendingReceipt) check() error {
+	if err := checkReceiptDir(p.dir); err != nil {
+		return err
+	}
 	fi, err := p.dir.Lstat(p.name)
 	if err != nil {
 		return err
@@ -177,7 +211,13 @@ func (p *pendingReceipt) publish() error {
 	if err := p.sync(); err != nil {
 		return err
 	}
-	return p.discard()
+	if err := p.checkPublished(); err != nil {
+		return err
+	}
+	if err := p.discard(); err != nil {
+		return err
+	}
+	return p.checkPublished()
 }
 
 // Binding both directory identities distinguishes an interrupted exchange from
@@ -229,6 +269,9 @@ func recoverReceipt(root, boardRel, digest string) (string, bool, error) {
 		return "", false, err
 	}
 	defer dir.Close()
+	if err := checkReceiptDir(dir); err != nil {
+		return "", false, err
+	}
 	name, err := findPending(dir)
 	if err != nil || name == "" {
 		return "", false, err
