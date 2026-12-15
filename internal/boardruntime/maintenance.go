@@ -110,6 +110,19 @@ func Maintain(ctx context.Context, root string, req MaintenanceRequest) (Mainten
 		if err != nil {
 			return err
 		}
+		if location.external {
+			stage, committed, recoveryErr := recoverReceipt(root, plan.Board, digest)
+			if committed {
+				result.Stage, result.Committed, result.ReceiptPath = stage, true, location.path
+				if recoveryErr != nil {
+					return fmt.Errorf("%w: recover external receipt: %v", ErrCommitted, recoveryErr)
+				}
+				return nil
+			}
+			if recoveryErr != nil {
+				return recoveryErr
+			}
+		}
 		files, err := replacementCards(root, req.FilesDir, plan)
 		if err != nil {
 			return err

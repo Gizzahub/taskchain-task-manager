@@ -11,3 +11,5 @@ func exchangeDirectories(int, string, string) error {
 func probeExchange(string) error {
 	return fmt.Errorf("%w", ErrUnsupported)
 }
+
+func receiptDirID(string) (string, error) { return "", ErrUnsupported }

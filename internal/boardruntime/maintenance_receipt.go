@@ -1,9 +1,12 @@
 package boardruntime
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 	"github.com/Gizzahub/taskchain-task-manager/internal/taskstore"
@@ -46,11 +49,12 @@ func locationForPolicy(board string, policy boardpolicy.Policy) (receiptLocation
 // A pending receipt survives an interruption between the directory exchange
 // and publication. Its presence blocks replay; it is not a success marker.
 type pendingReceipt struct {
+	name string
 	dir  *os.Root
 	info os.FileInfo
 }
 
-func prepareReceipt(root, board string, data []byte) (*pendingReceipt, error) {
+func prepareReceipt(root, board, stage string, data []byte) (*pendingReceipt, error) {
 	docs := filepath.Join(root, "docs")
 	if err := os.Mkdir(docs, 0755); err != nil && !os.IsExist(err) {
 		return nil, err
@@ -89,7 +93,23 @@ func prepareReceipt(root, board string, data []byte) (*pendingReceipt, error) {
 		}
 		return nil, fmt.Errorf("external maintenance receipt already exists")
 	}
-	f, err := dir.OpenFile(pendingName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	existing, err := findPending(dir)
+	if err != nil {
+		return nil, err
+	}
+	if existing != "" {
+		return nil, fmt.Errorf("pending receipt requires reconciliation")
+	}
+	before, err := receiptDirID(board)
+	if err != nil {
+		return nil, err
+	}
+	after, err := receiptDirID(stage)
+	if err != nil {
+		return nil, err
+	}
+	name := pendingFilename(filepath.Base(stage), before, after, data)
+	f, err := dir.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +124,7 @@ func prepareReceipt(root, board string, data []byte) (*pendingReceipt, error) {
 	if err = f.Sync(); err != nil {
 		return nil, err
 	}
-	p := &pendingReceipt{dir: dir, info: fi}
+	p := &pendingReceipt{dir: dir, info: fi, name: name}
 	if err = p.sync(); err != nil {
 		return nil, err
 	}
@@ -122,7 +142,7 @@ func (p *pendingReceipt) sync() error {
 }
 
 func (p *pendingReceipt) check() error {
-	fi, err := p.dir.Lstat(pendingName)
+	fi, err := p.dir.Lstat(p.name)
 	if err != nil {
 		return err
 	}
@@ -136,7 +156,7 @@ func (p *pendingReceipt) discard() error {
 	if err := p.check(); err != nil {
 		return err
 	}
-	if err := p.dir.Remove(pendingName); err != nil {
+	if err := p.dir.Remove(p.name); err != nil {
 		return err
 	}
 	return p.sync()
@@ -148,11 +168,115 @@ func (p *pendingReceipt) publish() error {
 	}
 	// Link never overwrites another receipt. Keep the pending name until the
 	// final entry is durable, including when publication fails after commit.
-	if err := p.dir.Link(pendingName, externalReceipt); err != nil {
-		return err
+	if err := p.dir.Link(p.name, externalReceipt); err != nil {
+		final, statErr := p.dir.Lstat(externalReceipt)
+		if !os.IsExist(err) || statErr != nil || !os.SameFile(final, p.info) {
+			return err
+		}
 	}
 	if err := p.sync(); err != nil {
 		return err
 	}
 	return p.discard()
+}
+
+// Binding both directory identities distinguishes an interrupted exchange from
+// an identical-looking board, even when the operation changed no file bytes.
+func pendingFilename(stage, before, after string, data []byte) string {
+	sum := sha256.Sum256([]byte(before + "\x00" + after + "\x00" + string(data)))
+	return fmt.Sprintf("%s-%s-%x", pendingName, stage, sum)
+}
+
+func findPending(dir *os.Root) (string, error) {
+	d, err := dir.Open(".")
+	if err != nil {
+		return "", err
+	}
+	defer d.Close()
+	names, err := d.Readdirnames(-1)
+	if err != nil {
+		return "", err
+	}
+	var found string
+	for _, name := range names {
+		if !strings.HasPrefix(name, pendingName) {
+			continue
+		}
+		if found != "" {
+			return "", fmt.Errorf("ambiguous pending maintenance receipts")
+		}
+		found = name
+	}
+	return found, nil
+}
+
+// recoverReceipt runs under the original mutation lock after plan, policy and
+// HEAD validation. Only the exact directory pair may finish a prior operation.
+func recoverReceipt(root, boardRel, digest string) (string, bool, error) {
+	docs := filepath.Join(root, "docs")
+	info, err := os.Lstat(docs)
+	if os.IsNotExist(err) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if !info.IsDir() {
+		return "", false, fmt.Errorf("invalid receipt directory")
+	}
+	dir, err := os.OpenRoot(docs)
+	if err != nil {
+		return "", false, err
+	}
+	defer dir.Close()
+	name, err := findPending(dir)
+	if err != nil || name == "" {
+		return "", false, err
+	}
+	suffix, ok := strings.CutPrefix(name, pendingName+"-.ce-board-stage-")
+	number, _, sep := strings.Cut(suffix, "-")
+	if !ok || !sep || number == "" || strings.Trim(number, "0123456789") != "" {
+		return "", false, fmt.Errorf("invalid pending receipt name")
+	}
+	fi, err := dir.Lstat(name)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > 1<<20 {
+		return "", false, fmt.Errorf("invalid pending receipt file")
+	}
+	data, err := dir.ReadFile(name)
+	if err != nil {
+		return "", false, err
+	}
+	var receipt struct{ Plan string }
+	if json.Unmarshal(data, &receipt) != nil || receipt.Plan != digest {
+		return "", false, fmt.Errorf("pending receipt belongs to another plan or is incomplete")
+	}
+	board := filepath.Join(root, filepath.FromSlash(boardRel))
+	stage := filepath.Join(filepath.Dir(board), ".ce-board-stage-"+number)
+	current, err := receiptDirID(board)
+	if err != nil {
+		return "", false, err
+	}
+	other, err := receiptDirID(stage)
+	if err != nil {
+		return "", false, err
+	}
+	p := pendingReceipt{dir: dir, info: fi, name: name}
+	if name == pendingFilename(filepath.Base(stage), other, current, data) {
+		parent, err := os.Open(filepath.Dir(board))
+		if err != nil {
+			return stage, true, err
+		}
+		defer parent.Close()
+		if err = parent.Sync(); err != nil {
+			return stage, true, err
+		}
+		return stage, true, p.publish()
+	}
+	if name == pendingFilename(filepath.Base(stage), current, other, data) {
+		if _, err := dir.Lstat(externalReceipt); !os.IsNotExist(err) {
+			return "", false, fmt.Errorf("conflicting final receipt")
+		}
+		return "", false, p.discard()
+	}
+	return "", false, fmt.Errorf("pending receipt does not match live exchange directories")
 }

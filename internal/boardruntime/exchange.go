@@ -94,7 +94,7 @@ func exchangeBoard(req exchangeRequest) (exchangeResult, error) {
 	defer func() { _ = parentFD.Close() }()
 	var pending *pendingReceipt
 	if req.External {
-		pending, err = prepareReceipt(req.Root, board, req.Receipt)
+		pending, err = prepareReceipt(req.Root, board, stage, req.Receipt)
 		if err != nil {
 			return result, fmt.Errorf("prepare external receipt: %w", err)
 		}

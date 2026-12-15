@@ -123,7 +123,7 @@ func TestMaintenanceReceiptPublicationConflict(t *testing.T) {
 	if err := os.Mkdir(board, 0755); err != nil {
 		t.Fatal(err)
 	}
-	p, err := prepareReceipt(root, board, []byte("pending"))
+	p, err := prepareReceipt(root, board, t.TempDir(), []byte("pending"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,9 +134,101 @@ func TestMaintenanceReceiptPublicationConflict(t *testing.T) {
 	if err := p.publish(); err == nil {
 		t.Fatal("overwrote receipt")
 	}
-	for name, want := range map[string]string{externalReceipt: "prior", pendingName: "pending"} {
+	for name, want := range map[string]string{externalReceipt: "prior", p.name: "pending"} {
 		if got, err := p.dir.ReadFile(name); err != nil || string(got) != want {
 			t.Fatalf("%s %q %v", name, got, err)
 		}
+	}
+}
+
+func TestMaintenanceReceiptRestart(t *testing.T) {
+	for _, phase := range []string{"before", "after", "linked", "conflict", "drift"} {
+		t.Run(phase, func(t *testing.T) {
+			root := t.TempDir()
+			board := filepath.Join(root, "tasks")
+			if err := os.Mkdir(board, 0755); err != nil {
+				t.Fatal(err)
+			}
+			stage, err := os.MkdirTemp(root, ".ce-board-stage-")
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := []byte(`{"plan":"p"}`)
+			p, err := prepareReceipt(root, board, stage, data)
+			if errors.Is(err, ErrUnsupported) {
+				t.Skip(err)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			name := p.name
+			if err := p.dir.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := recoverReceipt(root, "tasks", "wrong"); err == nil {
+				t.Fatal("wrong plan matched")
+			}
+			if phase != "before" {
+				parent, err := os.Open(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer parent.Close()
+				if err := exchangeDirectories(int(parent.Fd()), "tasks", filepath.Base(stage)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			final := filepath.Join(root, "docs", externalReceipt)
+			pending := filepath.Join(root, "docs", name)
+			switch phase {
+			case "linked":
+				if err := os.Link(pending, final); err != nil {
+					t.Fatal(err)
+				}
+			case "conflict":
+				if err := os.WriteFile(final, []byte("other"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			case "drift":
+				if err := os.Rename(stage, stage+"-old"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(stage, 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, err := os.Stat(board)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path, committed, err := recoverReceipt(root, "tasks", "p")
+			if phase == "conflict" || phase == "drift" {
+				if err == nil || committed != (phase == "conflict") {
+					t.Fatalf("committed=%v err=%v", committed, err)
+				}
+				if _, err := os.Lstat(pending); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err != nil || committed != (phase != "before") {
+				t.Fatalf("%v %v", committed, err)
+			}
+			if _, err := os.Lstat(pending); !os.IsNotExist(err) {
+				t.Fatal("pending left")
+			}
+			if !committed {
+				if _, err := os.Lstat(final); !os.IsNotExist(err) {
+					t.Fatal("published before exchange")
+				}
+				return
+			}
+			if after, err := os.Stat(board); err != nil || !os.SameFile(before, after) || path != stage {
+				t.Fatal("replayed board exchange")
+			}
+			if got, err := os.ReadFile(final); err != nil || string(got) != string(data) {
+				t.Fatalf("%q %v", got, err)
+			}
+		})
 	}
 }
