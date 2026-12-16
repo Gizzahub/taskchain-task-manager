@@ -110,7 +110,7 @@ func (w *workWait) observe(ctx context.Context, root string, cards []*Card, read
 	if c.RepoRel() != w.Path || fmt.Sprintf("%x", sha256.Sum256(c.Raw)) != w.Digest {
 		return errors.New("card changed")
 	}
-	common, ok := GitCommonDir(root)
+	common, ok := gitCommonDirContext(ctx, root)
 	if !ok {
 		return errors.New("Git common directory unavailable")
 	}
@@ -291,11 +291,15 @@ func encodeDVAWork(repo string, waits map[string]workWait) ([]byte, error) {
 // The queue read can take long enough for the worktree's index to change.
 // Recheck at each publication, even if the file's bytes are unchanged.
 func checkUntrackedWork(root, path string) error {
+	return checkUntrackedWorkContext(context.Background(), root, path)
+}
+
+func checkUntrackedWorkContext(parent context.Context, root, path string) error {
 	rel, err := filepath.Rel(root, path)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 	tracked, err := gitOutput(ctx, root, "--literal-pathspecs", "ls-files", "--", rel)
 	if err != nil {

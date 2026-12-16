@@ -42,7 +42,11 @@ func RefFloor(ctx context.Context, root, prefix string) (int, error) {
 // falls back to its own tree scan. The call is bounded: a wedged git
 // credential helper or hook must not hang every creation.
 func GitCommonDir(root string) (string, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	return gitCommonDirContext(context.Background(), root)
+}
+
+func gitCommonDirContext(parent context.Context, root string) (string, bool) {
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-C", root, "rev-parse", "--git-common-dir")
 	out, err := cmd.Output()

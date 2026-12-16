@@ -62,7 +62,7 @@ func sessionWork(ctx context.Context, root string, lookup queueObserver) ([]Work
 		// Do not interpret a versioned snapshot supplied by a checkout as intent.
 		top, topErr := ShowToplevel(ctx, root)
 		canonical, rootErr := filepath.EvalSymlinks(root)
-		if topErr == nil && rootErr == nil && top == canonical && ctx.Err() == nil && checkUntrackedWork(root, path) == nil {
+		if topErr == nil && rootErr == nil && top == canonical && ctx.Err() == nil && checkUntrackedWorkContext(ctx, root, path) == nil {
 			for _, row := range rows {
 				if ctx.Err() != nil {
 					break
@@ -87,8 +87,17 @@ func sessionWork(ctx context.Context, root string, lookup queueObserver) ([]Work
 			if err != nil {
 				return nil, err
 			}
-			if !reflect.DeepEqual(original, observed) || checkUntrackedWork(root, path) != nil {
+			if !reflect.DeepEqual(original, observed) {
 				return nil, errors.New("work view changed during session lookup")
+			}
+			if ctx.Err() != nil || checkUntrackedWorkContext(ctx, root, path) != nil {
+				// Without the final check no queue result can be trusted.
+				for id, w := range current {
+					if w.DVA != nil {
+						w.Observation = nil
+						current[id] = w
+					}
+				}
 			}
 			rows, err = projectWork(cards, current, time.Now())
 			if err != nil {

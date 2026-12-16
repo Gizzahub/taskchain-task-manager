@@ -3,9 +3,11 @@ package taskflow
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/dvaqueue"
 )
@@ -87,5 +89,48 @@ func TestWorkViewSessionSummary(t *testing.T) {
 	}
 	if out.String() != "Task work: ready-to-resume=4 [TASK-002, TASK-003, TASK-004]; unknown=1 [TASK-009]; waiting=1\n" {
 		t.Fatal(out.String())
+	}
+}
+
+func TestWorkViewSessionGitDeadline(t *testing.T) {
+	root, track := workFixture(t)
+	lookup := func(context.Context, dvaqueue.Query) (dvaqueue.Result, error) {
+		return dvaqueue.Result{Attempt: 1, Status: "satisfied"}, nil
+	}
+	if err := updateDVAWork(context.Background(), root, track, lookup); err != nil {
+		t.Fatal(err)
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	script := `#!/bin/sh
+case " $* " in
+  *" $SLOW_ARG "*) echo started > "$MARKER"; exec sleep 4 ;;
+esac
+exec "$REAL_GIT" "$@"
+`
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REAL_GIT", git)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for _, arg := range []string{"ls-files", "--git-common-dir"} {
+		t.Run(arg, func(t *testing.T) {
+			marker := filepath.Join(t.TempDir(), "started")
+			t.Setenv("MARKER", marker)
+			t.Setenv("SLOW_ARG", arg)
+			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+			defer cancel()
+			start := time.Now()
+			rows, err := sessionWork(ctx, root, lookup)
+			if _, statErr := os.Stat(marker); statErr != nil {
+				t.Fatal(statErr)
+			}
+			if elapsed := time.Since(start); elapsed >= 1500*time.Millisecond || ctx.Err() != context.DeadlineExceeded || err != nil || len(rows) != 1 || rows[0].State != "unknown" {
+				t.Fatalf("delayed Git: %v, rows %+v, err %v", elapsed, rows, err)
+			}
+		})
 	}
 }
