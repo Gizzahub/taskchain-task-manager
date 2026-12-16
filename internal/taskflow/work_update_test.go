@@ -132,3 +132,20 @@ func TestWorkViewRefusesForeignData(t *testing.T) {
 		t.Fatal("followed link")
 	}
 }
+
+func TestWorkViewRejectsStagingDuringObservation(t *testing.T) {
+	root, track := workFixture(t)
+	const path = "tasks/.ce/work-view.yaml"
+	lookup := func(context.Context, dvaqueue.Query) (dvaqueue.Result, error) {
+		gitAt(t, root, "add", "--", path)
+		return dvaqueue.Result{Attempt: 1, Status: "satisfied"}, nil
+	}
+	err := updateDVAWork(context.Background(), root, track, lookup)
+	if err == nil || !strings.Contains(err.Error(), "tracked work view") {
+		t.Fatalf("staging during observation: %v", err)
+	}
+	if diff := gitAt(t, root, "diff", "--", path); diff != "" {
+		t.Fatalf("changed staged view: %s", diff)
+	}
+	checkWait(t, root, "unknown")
+}

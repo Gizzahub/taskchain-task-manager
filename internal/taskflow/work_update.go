@@ -174,12 +174,8 @@ func updateDVAWork(ctx context.Context, root string, o DVAWork, read queueObserv
 	if err = refuseSymlinkAncestors(root, path); err != nil {
 		return err
 	}
-	tracked, err := gitOutput(ctx, root, "--literal-pathspecs", "ls-files", "--", filepath.Join(board, ".ce", "work-view.yaml"))
-	if err != nil {
+	if err = checkUntrackedWork(root, path); err != nil {
 		return err
-	}
-	if tracked != "" {
-		return errors.New("refusing to modify a tracked work view")
 	}
 	if o.Action == "track-dva" {
 		if err = os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -292,6 +288,25 @@ func encodeDVAWork(repo string, waits map[string]workWait) ([]byte, error) {
 	return data, err
 }
 
+// The queue read can take long enough for the worktree's index to change.
+// Recheck at each publication, even if the file's bytes are unchanged.
+func checkUntrackedWork(root, path string) error {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	tracked, err := gitOutput(ctx, root, "--literal-pathspecs", "ls-files", "--", rel)
+	if err != nil {
+		return err
+	}
+	if tracked != "" {
+		return errors.New("refusing to modify a tracked work view")
+	}
+	return nil
+}
+
 func publishWork(d *os.Root, lock *os.File, root, path string, before, data []byte) error {
 	var nonce [12]byte
 	if _, err := rand.Read(nonce[:]); err != nil {
@@ -324,6 +339,9 @@ func publishWork(d *os.Root, lock *os.File, root, path string, before, data []by
 	live, err := os.Lstat(filepath.Dir(path))
 	if err != nil || !os.SameFile(held, live) {
 		return errors.New("work view directory replaced")
+	}
+	if err = checkUntrackedWork(root, path); err != nil {
+		return err
 	}
 	if err = d.Rename(tmp, filepath.Base(path)); err != nil {
 		return err
