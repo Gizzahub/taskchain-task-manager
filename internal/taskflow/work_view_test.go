@@ -103,3 +103,49 @@ func TestWorkViewMalformedDependencyCannotResume(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestWorkViewScalarDependencyAndClosedWait(t *testing.T) {
+	t.Setenv("TASKS_DIR", "tasks")
+	t.Setenv("TASKCHAIN_WORK_REPOSITORY", "demo")
+	root := t.TempDir()
+	now := time.Now().UTC()
+	c := ParseCard("doing/001-a.md", []byte("---\nid: TASK-001\ndepends-on: TASK-002\ndependencies: null\n---\n"))
+	key := workKey{"build", "run", 1, "candidate", "base"}
+	w := workWait{Card: c.ID, Path: c.RepoRel(), Digest: fmt.Sprintf("%x", sha256.Sum256(c.Raw)), Reason: "ci", Owner: "owner", Condition: "pass", Next: "review", Key: key,
+		Observation: &workObservation{key, "satisfied", now, now.Add(time.Minute)}}
+	raw, err := yaml.Marshal(workSnapshot{1, "demo", []workWait{w}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFileForTest(root, "tasks/.ce/work-view.yaml", raw); err != nil {
+		t.Fatal(err)
+	}
+	pred := ParseCard("done/002-b.md", []byte("---\nid: TASK-002\n---\n"))
+	if rows, err := WorkView(root, []*Card{c, pred}, now); err != nil || len(rows) != 1 || rows[0].State != "ready-to-resume" {
+		t.Fatalf("scalar: %+v %v", rows, err)
+	}
+	for _, zone := range []string{"done", "_archive/done"} {
+		closed := ParseCard(zone+"/001-a.md", c.Raw)
+		if rows, err := WorkView(root, []*Card{closed, pred}, now); err != nil || len(rows) != 0 {
+			t.Fatalf("closed: %+v %v", rows, err)
+		}
+	}
+	if _, err := WorkView(root, []*Card{pred}, now); err == nil {
+		t.Fatal("orphan wait was hidden")
+	}
+}
+
+func TestWorkViewReadLimit(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("TASKS_DIR", "tasks")
+	const name = "tasks/.ce/work-view.yaml"
+	if err := writeFileForTest(root, name, []byte(strings.Repeat("x", 1<<20+1))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadWorkWaits(root); err == nil || !strings.Contains(err.Error(), "read limit") {
+		t.Fatalf("over limit: %v", err)
+	}
+	if data, err := readContainedRegularLimit(root, filepath.Join(root, name), 1<<20+1); err != nil || len(data) != 1<<20+1 {
+		t.Fatalf("exact limit: %d %v", len(data), err)
+	}
+}

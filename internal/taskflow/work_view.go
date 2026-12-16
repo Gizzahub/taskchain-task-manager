@@ -78,17 +78,10 @@ func validWorkFields(fields ...string) bool {
 
 func loadWorkWaits(root string) (map[string]workWait, error) {
 	path := filepath.Join(root, tasksDirName(), ".ce", "work-view.yaml")
-	info, err := os.Lstat(path)
+	raw, err := readContainedRegularLimit(root, path, 1<<20)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > 1<<20 {
-		return nil, fmt.Errorf("work view: expected a regular file of at most 1 MiB")
-	}
-	raw, err := readContainedRegular(root, path)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +199,10 @@ func workRow(c *Card, index *completionIndex, w workWait, now time.Time) Work {
 func validWorkDependencies(fields map[string]yaml.Node) bool {
 	for _, field := range []string{"depends-on", "dependencies"} {
 		node, ok := fields[field]
-		if !ok {
+		if !ok || node.Tag == "!!null" {
+			continue
+		}
+		if node.Kind == yaml.ScalarNode && node.Tag == "!!str" && validWorkFields(node.Value) {
 			continue
 		}
 		if node.Kind != yaml.SequenceNode {
@@ -232,7 +228,20 @@ func WorkView(root string, cards []*Card, now time.Time) ([]Work, error) {
 	rows := make([]Work, 0)
 	seen := map[string]bool{}
 	for _, c := range cards {
-		if c == nil || storageDir(c.TasksRel) != "" || kindDir(c.TasksRel) != "" || c.Zone == "" || c.Zone == "done" {
+		if c == nil || kindDir(c.TasksRel) != "" {
+			continue
+		}
+		if storageDir(c.TasksRel) != "" || c.Zone == "done" {
+			// An asynchronous producer can still list recently closed work.
+			if _, linked := waits[c.ID]; linked {
+				if seen[c.ID] {
+					return nil, fmt.Errorf("work view: ambiguous card %q", c.ID)
+				}
+				seen[c.ID] = true
+			}
+			continue
+		}
+		if c.Zone == "" {
 			continue
 		}
 		if c.ID != "" && seen[c.ID] && waits != nil {

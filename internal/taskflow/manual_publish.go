@@ -28,6 +28,12 @@ func evidencePartial(final, requestKey string) string {
 // readContainedRegular reads one regular file without following a symlink
 // component. A missing file returns the operating-system not-exist error.
 func readContainedRegular(root, abs string) ([]byte, error) {
+	return readContainedRegularLimit(root, abs, 0)
+}
+
+// Bound the actual descriptor read even when the producer replaces the
+// snapshot between path inspection and open. Zero retains the original reader.
+func readContainedRegularLimit(root, abs string, limit int64) ([]byte, error) {
 	if err := refuseSymlinkAncestors(root, abs); err != nil {
 		return nil, err
 	}
@@ -48,7 +54,14 @@ func readContainedRegular(root, abs string) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, errSymlinkOrSpecial
 	}
-	return io.ReadAll(file)
+	if limit <= 0 {
+		return io.ReadAll(file)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if int64(len(data)) > limit {
+		return nil, errors.New("file exceeds read limit")
+	}
+	return data, err
 }
 
 func readOptionalContained(root, abs string) ([]byte, error) {
