@@ -50,6 +50,7 @@ type workObservation struct {
 }
 
 type workWait struct {
+	DVA         *dvaRefs `yaml:"dva,omitempty"`
 	Card        string
 	Path        string
 	Digest      string
@@ -62,6 +63,7 @@ type workWait struct {
 }
 
 type workSnapshot struct {
+	Provider   string `yaml:"provider,omitempty"`
 	Version    int
 	Repository string
 	Waits      []workWait
@@ -76,6 +78,20 @@ func validWorkFields(fields ...string) bool {
 	return true
 }
 
+func workRepository(root string) (string, error) {
+	repo := repositoryID(root)
+	if repo == "unknown" {
+		if _, err := os.Lstat(filepath.Join(root, ".ce", "task-runtime.yaml")); !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("work view: invalid repository declaration")
+		}
+		repo = os.Getenv("TASKCHAIN_WORK_REPOSITORY")
+	}
+	if !validWorkFields(repo) || repo == "unknown" {
+		return "", fmt.Errorf("work view: missing repository identity")
+	}
+	return repo, nil
+}
+
 func loadWorkWaits(root string) (map[string]workWait, error) {
 	path := filepath.Join(root, tasksDirName(), ".ce", "work-view.yaml")
 	raw, err := readContainedRegularLimit(root, path, 1<<20)
@@ -85,6 +101,10 @@ func loadWorkWaits(root string) (map[string]workWait, error) {
 	if err != nil {
 		return nil, err
 	}
+	return decodeWorkWaits(root, raw)
+}
+
+func decodeWorkWaits(root string, raw []byte) (map[string]workWait, error) {
 	var doc workSnapshot
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
@@ -94,23 +114,23 @@ func loadWorkWaits(root string) (map[string]workWait, error) {
 	if err := dec.Decode(new(any)); err != io.EOF {
 		return nil, fmt.Errorf("work view: expected one document")
 	}
-	if doc.Version != 1 || doc.Waits == nil || !validWorkFields(doc.Repository) {
-		return nil, fmt.Errorf("work view: expected version 1, repository and waits")
+	if !(doc.Version == 1 && doc.Provider == "" || doc.Version == 2 && doc.Provider == "dva/queue") || doc.Waits == nil || !validWorkFields(doc.Repository) {
+		return nil, fmt.Errorf("work view: expected version 1 or 2, repository and waits")
 	}
-	repo := repositoryID(root)
-	if repo == "unknown" {
-		if _, err := os.Lstat(filepath.Join(root, ".ce", "task-runtime.yaml")); !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("work view: invalid repository declaration")
-		}
-		repo = os.Getenv("TASKCHAIN_WORK_REPOSITORY")
+	repo, err := workRepository(root)
+	if err != nil {
+		return nil, err
 	}
-	if repo == "unknown" || doc.Repository != repo {
+	if doc.Repository != repo {
 		return nil, fmt.Errorf("work view: missing or mismatched repository identity")
 	}
 	waits := make(map[string]workWait, len(doc.Waits))
 	for _, w := range doc.Waits {
 		if !validWorkFields(w.Card, w.Path, w.Digest, w.Reason, w.Owner, w.Condition, w.Next, w.Key.Source, w.Key.Run, w.Key.Candidate, w.Key.Target) || w.Key.Attempt == 0 {
 			return nil, fmt.Errorf("work view: incomplete wait for %q", w.Card)
+		}
+		if (doc.Version == 1 && w.DVA != nil) || (doc.Version == 2 && !w.validDVA()) {
+			return nil, fmt.Errorf("work view: invalid provider binding for %q", w.Card)
 		}
 		if _, exists := waits[w.Card]; exists {
 			return nil, fmt.Errorf("work view: duplicate wait for %q", w.Card)

@@ -113,7 +113,7 @@ func TestWorkViewScalarDependencyAndClosedWait(t *testing.T) {
 	key := workKey{"build", "run", 1, "candidate", "base"}
 	w := workWait{Card: c.ID, Path: c.RepoRel(), Digest: fmt.Sprintf("%x", sha256.Sum256(c.Raw)), Reason: "ci", Owner: "owner", Condition: "pass", Next: "review", Key: key,
 		Observation: &workObservation{key, "satisfied", now, now.Add(time.Minute)}}
-	raw, err := yaml.Marshal(workSnapshot{1, "demo", []workWait{w}})
+	raw, err := yaml.Marshal(workSnapshot{Version: 1, Repository: "demo", Waits: []workWait{w}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,7 +7,7 @@ ci:
         - name: migration
           run: go test -mod=readonly ./internal/card ./internal/cardid ./internal/githistory ./cmd/taskchain-task-manager -run 'Test(Migration|PlanMigration|Import|Scan|Parse)'
         - name: work-view
-          run: go test -mod=readonly ./internal/taskflow ./cmd/taskchain-task-manager -run '^Test(WorkView|PickCommandRefusals)'
+          run: go test -mod=readonly ./internal/dvaqueue ./internal/taskflow ./cmd/taskchain-task-manager -run '^Test(WorkView|DVAQueue|PickCommandRefusals)'
           depends_on: [migration]
     full:
       description: Product lint, race tests, and CLI build

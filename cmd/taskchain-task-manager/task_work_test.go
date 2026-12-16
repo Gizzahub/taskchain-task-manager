@@ -58,3 +58,57 @@ func TestWorkViewCLI(t *testing.T) {
 	}
 	assertSameFiles(t, before, worktreeFiles(t))
 }
+
+func TestWorkViewDVACommand(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("TASKS_DIR", "board")
+	t.Setenv("TASKCHAIN_WORK_REPOSITORY", "demo")
+	writeCardFile(t, "board/review/007-ready.md", "---\nid: TASK-007\ntitle: Check\n---\n")
+	initGitRepo(t)
+	gitRun(t, nil, "branch", "sample-head")
+	gitRun(t, nil, "branch", "sample-base")
+	// An isolated executable serves synthetic show and result records only.
+	bin := t.TempDir()
+	stub := filepath.Join(bin, "dva")
+	if err := os.WriteFile(stub, []byte(`#!/bin/sh
+set -eu
+case "$*" in
+ "ci queue show 20260101T123456Z-0123abcd --with-binding --json")
+ sha=$(git rev-parse HEAD)
+ dir=$(git rev-parse --path-format=absolute --git-common-dir)
+ echo "{\"version\":2,\"request_id\":\"$4\",\"exit_code\":0,\"profile\":\"commit\",\"state\":\"pass\",\"attempts\":1,\"binding\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"receipt\":\"/ci/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.json\",\"common_dir\":\"$dir\",\"top\":\"/sample\",\"root\":\"/sample\",\"rel_path\":\".\",\"head\":\"$sha\",\"base\":\"$sha\"}"
+ ;;
+ "ci queue result 20260101T123456Z-0123abcd --json")
+ echo '{"version":1,"request_id":"20260101T123456Z-0123abcd","binding":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","attempt":1,"attempt_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","outcome":"succeeded"}'
+ ;;
+ *) exit 9 ;;
+esac
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	call := func(ok bool, args ...string) string {
+		t.Helper()
+		var out, diag bytes.Buffer
+		code := runTask(args, &out, &diag)
+		if (code == 0) != ok || (!ok && out.Len() != 0) {
+			t.Fatalf("%v: %d %s %s", args, code, out.String(), diag.String())
+		}
+		return out.String()
+	}
+	call(true, "work", "track-dva", "--card", "TASK-007", "--request", "20260101T123456Z-0123abcd", "--profile", "commit", "--head-ref", "refs/heads/sample-head", "--base-ref", "refs/heads/sample-base", "--owner", "team", "--next", "review")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexit 2\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if out := call(true, "board"); !strings.Contains(out, "[ready-to-resume] TASK-007") {
+		t.Fatal(out)
+	}
+	call(false, "work", "refresh")
+	if out := call(true, "board"); !strings.Contains(out, "[unknown] TASK-007") {
+		t.Fatal(out)
+	}
+	call(true, "work", "forget", "--card", "TASK-007", "--request", "20260101T123456Z-0123abcd")
+	call(false, "work", "track-dva", "--card", "TASK-007")
+	call(false, "work", "refresh", "--request", "unexpected")
+}

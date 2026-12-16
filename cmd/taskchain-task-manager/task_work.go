@@ -1,0 +1,73 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/taskflow"
+)
+
+const workHelp = `Usage: taskchain-task-manager task work <action>
+  track-dva --card ID --request ID --profile PROFILE --head-ref REF --base-ref REF
+            --owner OWNER --next ACTION [--replace OLD_REQUEST]
+  refresh [--card ID]
+  forget --card ID --request ID
+
+Track an existing DVA queue request on a doing or review card. Use full
+refs/heads/... or refs/remotes/... names. Refresh rechecks local refs and
+DVA evidence. A failed lookup retains the wait without a success observation.
+Forget removes only the specified local wait. No action submits CI, changes
+a card or grants permission to resume. See docs/work-view.md.
+`
+
+func taskWork(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) == 0 {
+		return usagef("%s", workHelp)
+	}
+	if args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
+		_, err := io.WriteString(out, workHelp)
+		return err
+	}
+	o := taskflow.DVAWork{Action: args[0]}
+	fs := flag.NewFlagSet("work", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&o.Card, "card", "", "card ID")
+	switch o.Action {
+	case "track-dva":
+		fs.StringVar(&o.Profile, "profile", "", "DVA profile")
+		fs.StringVar(&o.HeadRef, "head-ref", "", "candidate ref")
+		fs.StringVar(&o.BaseRef, "base-ref", "", "target ref")
+		fs.StringVar(&o.Owner, "owner", "", "next owner")
+		fs.StringVar(&o.Next, "next", "", "next action")
+		fs.StringVar(&o.Replace, "replace", "", "previous request ID")
+		fallthrough
+	case "forget":
+		fs.StringVar(&o.Request, "request", "", "DVA request ID")
+	case "refresh":
+	default:
+		return usagef("unknown work action %q", o.Action)
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		if err == flag.ErrHelp {
+			_, err = io.WriteString(out, workHelp)
+			return err
+		}
+		return usagef("%v", err)
+	}
+	if fs.NArg() != 0 || (o.Action != "refresh" && (o.Card == "" || o.Request == "")) ||
+		(o.Action == "track-dva" && (o.Profile == "" || o.HeadRef == "" || o.BaseRef == "" || o.Owner == "" || o.Next == "")) {
+		return usagef("%s", workHelp)
+	}
+	root, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	if err = taskflow.UpdateDVAWork(ctx, root, o); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "work %s completed\n", o.Action)
+	return err
+}
