@@ -1,0 +1,105 @@
+package taskflow
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+func TestWorkViewConditions(t *testing.T) {
+	t.Setenv("TASKS_DIR", "tasks")
+	t.Setenv("TASKCHAIN_WORK_REPOSITORY", "demo")
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	c := ParseCard("doing/001-a.md", []byte("---\nid: TASK-001\ntitle: first\n---\n"))
+	key := workKey{Source: "build", Run: "17", Attempt: 2, Candidate: "head-a", Target: "base-b"}
+	wait := workWait{Card: c.ID, Path: c.RepoRel(), Digest: fmt.Sprintf("%x", sha256.Sum256(c.Raw)), Reason: "ci", Owner: "owner", Condition: "tests passed", Next: "review", Key: key}
+	for _, tt := range []struct {
+		name, want string
+		change     func(*workWait)
+	}{
+		{"current", "ready-to-resume", func(w *workWait) {}},
+		{"pending", "waiting", func(w *workWait) { w.Observation.Result = "pending" }},
+		{"failure", "blocked", func(w *workWait) { w.Observation.Result = "failed" }},
+		{"unavailable", "unknown", func(w *workWait) { w.Observation = nil }},
+		{"earlier retry", "unknown", func(w *workWait) { w.Observation.Key.Attempt-- }},
+		{"other run", "unknown", func(w *workWait) { w.Key.Run = "18" }},
+		{"other source", "unknown", func(w *workWait) { w.Key.Source = "elsewhere" }},
+		{"changed base", "unknown", func(w *workWait) { w.Key.Target = "base-c" }},
+		{"changed head", "unknown", func(w *workWait) { w.Key.Candidate = "head-b" }},
+		{"edited", "unknown", func(w *workWait) { w.Digest = "old" }},
+		{"moved", "unknown", func(w *workWait) { w.Path = "tasks/doing/moved.md" }},
+		{"expired", "unknown", func(w *workWait) { w.Observation.Expires = now }},
+		{"future", "unknown", func(w *workWait) { w.Observation.Observed = now.Add(time.Second) }},
+		{"unrecognized", "unknown", func(w *workWait) { w.Observation.Result = "maybe" }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			w := wait
+			w.Observation = &workObservation{Key: key, Result: "satisfied", Observed: now, Expires: now.Add(time.Hour)}
+			tt.change(&w)
+			data, err := yaml.Marshal(workSnapshot{Version: 1, Repository: "demo", Waits: []workWait{w}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = writeFileForTest(root, "tasks/.ce/work-view.yaml", data); err != nil {
+				t.Fatal(err)
+			}
+			rows, err := WorkView(root, []*Card{ParseCard("todo/003-b.md", nil), c}, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.want == "ready-to-resume" && rows[0].ID != c.ID {
+				t.Fatal("resumable work did not lead")
+			}
+			if rows[0].ID != c.ID {
+				rows = rows[1:]
+			}
+			if rows[0].State != tt.want {
+				t.Fatalf("got %+v", rows[0])
+			}
+			// Neither a current success nor an old observation can undo a manual stop.
+			for _, zone := range []string{"suspended", "blocked"} {
+				paused := ParseCard(filepath.ToSlash(filepath.Join(zone, "001-a.md")), c.Raw)
+				rows, err := WorkView(root, []*Card{paused}, now)
+				if err != nil || rows[0].State != zone {
+					t.Fatalf("%s: %+v %v", zone, rows, err)
+				}
+			}
+		})
+	}
+}
+
+func TestWorkViewInvalidSnapshot(t *testing.T) {
+	t.Setenv("TASKS_DIR", "tasks")
+	t.Setenv("TASKCHAIN_WORK_REPOSITORY", "demo")
+	for _, raw := range []string{"", "version: 2\nrepository: demo\nwaits: []", "version: 1\nrepository: other\nwaits: []", "version: 1\nrepository: demo\nwaits: []\n---\n{}", "version: 1\nrepository: demo\nwaits: []\nextra: yes", "version: 1\nrepository: demo\nwaits: [{}]"} {
+		root := t.TempDir()
+		if err := writeFileForTest(root, "tasks/.ce/work-view.yaml", []byte(raw)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := WorkView(root, nil, time.Now()); err == nil {
+			t.Fatalf("accepted %q", raw)
+		}
+	}
+	root := t.TempDir()
+	entry := "  - {card: TASK-001, path: x, digest: x, owner: owner, condition: pass, next: review, reason: ci, key: {source: a, run: b, attempt: 1, candidate: c, target: d}}\n"
+	if err := writeFileForTest(root, "tasks/.ce/work-view.yaml", []byte("version: 1\nrepository: demo\nwaits:\n"+entry+entry)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := WorkView(root, nil, time.Now()); err == nil || !strings.Contains(err.Error(), "duplicate wait") {
+		t.Fatalf("duplicate error = %v", err)
+	}
+}
+
+func TestWorkViewMalformedDependencyCannotResume(t *testing.T) {
+	c := ParseCard("doing/001-a.md", []byte("---\nid: TASK-001\ndepends-on: {broken: true}\n---\n"))
+	r := workRow(c, buildCompletionIndex([]*Card{c}), workWait{Card: c.ID}, time.Now())
+	if r.State != "unknown" || r.Detail != "invalid card or dependencies" {
+		t.Fatal(r)
+	}
+}

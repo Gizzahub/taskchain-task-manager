@@ -12,6 +12,11 @@ build:
 	mkdir -p build
 	GOWORK=off go build -mod=readonly -o build/taskchain-task-manager ./cmd/taskchain-task-manager
 
+.PHONY: install
+install:
+	@test -n "$(BINDIR)" || { echo 'install: specify BINDIR' >&2; exit 2; }
+	GOWORK=off GOBIN="$(BINDIR)" go install -mod=readonly ./cmd/taskchain-task-manager
+
 test:
 	GOWORK=off go test -mod=readonly -race -timeout 40m ./...
 

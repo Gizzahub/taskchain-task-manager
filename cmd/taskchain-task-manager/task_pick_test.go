@@ -19,7 +19,7 @@ func TestPickCommandRefusals(t *testing.T) {
 		{name: "board positional", args: []string{"board", "extra"}, code: 2, stderr: "usage: taskchain-task-manager task board"},
 		{name: "board stale", args: []string{"board", "--stale-hours", "-1"}, code: 1, stderr: `invalid --stale-hours: "-1"`},
 		{name: "board stale missing", args: []string{"board", "--stale-hours"}, code: 1, stderr: "flag --stale-hours needs a value"},
-		{name: "board unknown", args: []string{"board", "--nope"}, code: 1, stderr: "unknown flag: --nope (valid: --json, --stale-hours, --help, -h)"},
+		{name: "board unknown", args: []string{"board", "--nope"}, code: 1, stderr: "unknown flag: --nope (valid: --work, --json, --stale-hours, --help, -h)"},
 		{name: "board help", args: []string{"board", "--help"}, code: 0, stdoutHas: "--stale-hours N"},
 		{name: "recommend effort", args: []string{"recommend", "--max-effort", "huge"}, code: 1, stderr: "unknown --max-effort value: huge (valid: XS, S, M, L, XL)"},
 		{name: "recommend limit", args: []string{"recommend", "--limit", "0"}, code: 1, stderr: "--limit needs a positive whole number, got: 0"},
