@@ -244,6 +244,10 @@ func WorkView(root string, cards []*Card, now time.Time) ([]Work, error) {
 	if err != nil {
 		return nil, err
 	}
+	return projectWork(cards, waits, now)
+}
+
+func projectWork(cards []*Card, waits map[string]workWait, now time.Time) ([]Work, error) {
 	index := buildCompletionIndex(cards)
 	rows := make([]Work, 0)
 	seen := map[string]bool{}

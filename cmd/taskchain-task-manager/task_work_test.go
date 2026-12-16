@@ -98,8 +98,17 @@ esac
 		return out.String()
 	}
 	call(true, "work", "track-dva", "--card", "TASK-007", "--request", "20260101T123456Z-0123abcd", "--profile", "commit", "--head-ref", "refs/heads/sample-head", "--base-ref", "refs/heads/sample-base", "--owner", "team", "--next", "review")
+	before := worktreeFiles(t)
+	if out := call(true, "work", "session"); out != "Task work: ready-to-resume=1 [TASK-007]\n" {
+		t.Fatal(out)
+	}
+	assertSameFiles(t, before, worktreeFiles(t))
+	call(false, "work", "session", "--wrong")
 	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexit 2\n"), 0700); err != nil {
 		t.Fatal(err)
+	}
+	if out := call(true, "work", "session", "--json"); !strings.Contains(out, `"state":"unknown"`) {
+		t.Fatal(out)
 	}
 	if out := call(true, "board"); !strings.Contains(out, "[ready-to-resume] TASK-007") {
 		t.Fatal(out)

@@ -13,6 +13,7 @@ import (
 const workHelp = `Usage: taskchain-task-manager task work <action>
   track-dva --card ID --request ID --profile PROFILE --head-ref REF --base-ref REF
             --owner OWNER --next ACTION [--replace OLD_REQUEST]
+  session [--json]    Read current attention items without saving or resuming
   refresh [--card ID]
   forget --card ID --request ID
 
@@ -30,6 +31,23 @@ func taskWork(ctx context.Context, args []string, out io.Writer) error {
 	if args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
 		_, err := io.WriteString(out, workHelp)
 		return err
+	}
+	if args[0] == "session" {
+		if len(args) > 2 || (len(args) == 2 && args[1] != "--json") {
+			return usagef("usage: taskchain-task-manager task work session [--json]")
+		}
+		root, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		rows, err := taskflow.SessionWork(ctx, root)
+		if err != nil {
+			return err
+		}
+		if len(args) == 2 {
+			return taskflow.RenderWork(out, rows, true)
+		}
+		return taskflow.RenderSessionSummary(out, rows)
 	}
 	o := taskflow.DVAWork{Action: args[0]}
 	fs := flag.NewFlagSet("work", flag.ContinueOnError)
