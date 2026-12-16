@@ -135,6 +135,8 @@ func TestWorkViewRefusesForeignData(t *testing.T) {
 
 func TestWorkViewRejectsStagingDuringObservation(t *testing.T) {
 	root, track := workFixture(t)
+	// Model a checkout that tracks the file regardless of host-wide excludes.
+	gitAt(t, root, "config", "--local", "core.excludesFile", os.DevNull)
 	const path = "tasks/.ce/work-view.yaml"
 	lookup := func(context.Context, dvaqueue.Query) (dvaqueue.Result, error) {
 		gitAt(t, root, "add", "--", path)
