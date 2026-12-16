@@ -1,23 +1,32 @@
 ci:
-  profiles:
-    dev:
-      description: Check card identity, Git history and work resumption views
-      timeout: 5m
-      steps:
-        - name: migration
-          run: go test -mod=readonly ./internal/card ./internal/cardid ./internal/githistory ./cmd/taskchain-task-manager -run 'Test(Migration|PlanMigration|Import|Scan|Parse)'
-        - name: work-view
-          run: go test -mod=readonly ./internal/dvaqueue ./internal/taskflow ./cmd/taskchain-task-manager -run '^Test(WorkView|DVAQueue|PickCommandRefusals)'
-          depends_on: [migration]
-    full:
-      description: Product lint, race tests, and CLI build
-      timeout: 45m
-      steps:
-        - name: lint
-          run: make lint
-        - name: race-tests
-          run: make test
-          depends_on: [lint]
-        - name: build
-          run: make build
-          depends_on: [race-tests]
+  contract: standard
+  dev: &focused
+    description: Check card identity, Git history and work resumption views
+    timeout: 5m
+    steps:
+      - name: migration
+        run: go test -mod=readonly ./internal/card ./internal/cardid ./internal/githistory ./cmd/taskchain-task-manager -run 'Test(Migration|PlanMigration|Import|Scan|Parse)'
+      - name: work-view
+        run: go test -mod=readonly ./internal/dvaqueue ./internal/taskflow ./cmd/taskchain-task-manager -run '^Test(WorkView|DVAQueue|PickCommandRefusals)'
+        depends_on: [migration]
+  commit: *focused
+  integrate:
+    timeout: 45m
+    steps:
+      - name: lint
+        run: &lint "make lint"
+      - name: race-tests
+        run: &race "make test"
+        depends_on: [lint]
+  full:
+    description: Product lint, race tests, and CLI build
+    timeout: 45m
+    steps:
+      - name: lint
+        run: *lint
+      - name: race-tests
+        run: *race
+        depends_on: [lint]
+      - name: build
+        run: make build
+        depends_on: [race-tests]
