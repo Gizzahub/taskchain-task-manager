@@ -119,8 +119,15 @@ func sessionWork(ctx context.Context, root string, lookup queueObserver) ([]Work
 			}
 		}
 	}
+	if err := attachObservations(root, rows, time.Now()); err != nil {
+		markObservationError(rows)
+	}
 	attention := make([]Work, 0)
 	for _, row := range rows {
+		if len(row.Observations) > 0 || row.ObservationError != "" {
+			attention = append(attention, row)
+			continue
+		}
 		switch row.State {
 		case "ready-to-resume", "waiting", "blocked", "suspended", "unknown":
 			attention = append(attention, row)

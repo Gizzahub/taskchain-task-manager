@@ -18,18 +18,20 @@ import (
 
 // Work is a read-only projection. No row is a claim or an execution permit.
 type Work struct {
-	ID        string `json:"id"`
-	Path      string `json:"path"`
-	Title     string `json:"title"`
-	Phase     string `json:"phase"`
-	State     string `json:"state"`
-	Reason    string `json:"reason,omitempty"`
-	Subject   string `json:"subject,omitempty"`
-	Owner     string `json:"owner,omitempty"`
-	Condition string `json:"condition,omitempty"`
-	Next      string `json:"next,omitempty"`
-	Observed  string `json:"observedAt,omitempty"`
-	Detail    string `json:"detail,omitempty"`
+	ID               string            `json:"id"`
+	Path             string            `json:"path"`
+	Title            string            `json:"title"`
+	Phase            string            `json:"phase"`
+	State            string            `json:"state"`
+	Reason           string            `json:"reason,omitempty"`
+	Subject          string            `json:"subject,omitempty"`
+	Owner            string            `json:"owner,omitempty"`
+	Condition        string            `json:"condition,omitempty"`
+	Next             string            `json:"next,omitempty"`
+	Observed         string            `json:"observedAt,omitempty"`
+	Detail           string            `json:"detail,omitempty"`
+	Observations     []WorkObservation `json:"observations,omitempty"`
+	ObservationError string            `json:"observationError,omitempty"`
 }
 
 // A producer publishes its current intent and reconciled observation together.
@@ -244,7 +246,14 @@ func WorkView(root string, cards []*Card, now time.Time) ([]Work, error) {
 	if err != nil {
 		return nil, err
 	}
-	return projectWork(cards, waits, now)
+	rows, err := projectWork(cards, waits, now)
+	if err != nil {
+		return nil, err
+	}
+	if err = attachObservations(root, rows, now); err != nil {
+		markObservationError(rows)
+	}
+	return rows, nil
 }
 
 func projectWork(cards []*Card, waits map[string]workWait, now time.Time) ([]Work, error) {
@@ -294,6 +303,12 @@ func RenderWork(w io.Writer, rows []Work, asJSON bool) error {
 	fmt.Fprintf(&b, "Work (%d)\n", len(rows))
 	for _, row := range rows {
 		fmt.Fprintf(&b, "[%s] %s %s (%s)\n", row.State, row.ID, row.Title, row.Path)
+		for _, observation := range row.Observations {
+			fmt.Fprintf(&b, "  observation: %s %s %s (%s) reason=%s observed=%s expires=%s\n", observation.Request, observation.Profile, observation.Status, observation.Next, observation.Reason, observation.ObservedAt, observation.ExpiresAt)
+		}
+		if row.ObservationError != "" {
+			fmt.Fprintf(&b, "  observation error: %s\n", row.ObservationError)
+		}
 		for _, f := range [][2]string{{"reason", row.Reason}, {"subject", row.Subject}, {"owner", row.Owner}, {"condition", row.Condition}, {"next", row.Next}, {"observed", row.Observed}, {"detail", row.Detail}} {
 			if f[1] != "" {
 				fmt.Fprintf(&b, "  %s: %s\n", f[0], f[1])

@@ -21,7 +21,7 @@ import (
 // DVAWork is an explicit request to maintain the local view. Neither the
 // board reader nor this writer submits CI or changes the underlying task.
 type DVAWork struct {
-	Action, Card, Request, Profile, HeadRef, BaseRef, Owner, Next, Replace string
+	Action, Card, Request, Profile, HeadRef, BaseRef, Owner, Next, Replace, Mode string
 }
 
 type dvaRefs struct {
@@ -145,6 +145,15 @@ func UpdateDVAWork(ctx context.Context, root string, o DVAWork) error {
 }
 
 func updateDVAWork(ctx context.Context, root string, o DVAWork, read queueObserver) error {
+	if o.Mode == "non-blocking" {
+		return updateNonblocking(ctx, root, o, read)
+	}
+	if o.Action == "refresh" && o.Request != "" && o.Mode != "non-blocking" {
+		return errors.New("request filter requires non-blocking mode")
+	}
+	if o.Mode != "" && o.Mode != "blocking" {
+		return errors.New("invalid work mode")
+	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	root, err := filepath.EvalSymlinks(root)

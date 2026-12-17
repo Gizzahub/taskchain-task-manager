@@ -12,7 +12,7 @@ import (
 
 const workHelp = `Usage: taskchain-task-manager task work <action>
   track-dva --card ID --request ID --profile PROFILE --head-ref REF --base-ref REF
-            --owner OWNER --next ACTION [--replace OLD_REQUEST]
+            --owner OWNER --next ACTION [--replace OLD_REQUEST] [--mode blocking|non-blocking]
   session [--json]    Read current attention items without saving or resuming
   refresh [--card ID]
   forget --card ID --request ID
@@ -53,6 +53,7 @@ func taskWork(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("work", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	fs.StringVar(&o.Card, "card", "", "card ID")
+	fs.StringVar(&o.Mode, "mode", "blocking", "blocking or non-blocking")
 	switch o.Action {
 	case "track-dva":
 		fs.StringVar(&o.Profile, "profile", "", "DVA profile")
@@ -65,6 +66,7 @@ func taskWork(ctx context.Context, args []string, out io.Writer) error {
 	case "forget":
 		fs.StringVar(&o.Request, "request", "", "DVA request ID")
 	case "refresh":
+		fs.StringVar(&o.Request, "request", "", "DVA request ID")
 	default:
 		return usagef("unknown work action %q", o.Action)
 	}
