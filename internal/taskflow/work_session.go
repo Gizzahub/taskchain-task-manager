@@ -57,6 +57,7 @@ func sessionWork(ctx context.Context, root string, lookup queueObserver) ([]Work
 	if err != nil {
 		return nil, err
 	}
+	details := map[string]string{}
 	if hasDVA {
 		// Only the local provider's untracked state is eligible for a lookup.
 		// Do not interpret a versioned snapshot supplied by a checkout as intent.
@@ -75,6 +76,11 @@ func sessionWork(ctx context.Context, root string, lookup queueObserver) ([]Work
 				}
 				if err := w.observe(ctx, root, cards, lookup); err == nil && ctx.Err() == nil {
 					current[row.ID] = w
+				} else {
+					var replacement *dvaqueue.SupersededError
+					if errors.As(err, &replacement) && ctx.Err() == nil {
+						details[row.ID] = replacement.Error()
+					}
 				}
 			}
 			// A replacement or manual pause during the lookup supersedes this
@@ -92,6 +98,7 @@ func sessionWork(ctx context.Context, root string, lookup queueObserver) ([]Work
 			}
 			if ctx.Err() != nil || checkUntrackedWorkContext(ctx, root, path) != nil {
 				// Without the final check no queue result can be trusted.
+				clear(details)
 				for id, w := range current {
 					if w.DVA != nil {
 						w.Observation = nil
@@ -102,6 +109,13 @@ func sessionWork(ctx context.Context, root string, lookup queueObserver) ([]Work
 			rows, err = projectWork(cards, current, time.Now())
 			if err != nil {
 				return nil, err
+			}
+		}
+	}
+	for i := range rows {
+		if rows[i].State == "unknown" && rows[i].Detail == "missing or mismatched observation" && ctx.Err() == nil {
+			if detail := details[rows[i].ID]; detail != "" {
+				rows[i].Detail = detail
 			}
 		}
 	}

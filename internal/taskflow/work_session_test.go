@@ -125,3 +125,21 @@ func TestWorkViewSessionGitCancellation(t *testing.T) {
 	}
 	checkWait(t, root, "ready-to-resume")
 }
+
+func TestWorkViewSessionSupersededRemainsUnknown(t *testing.T) {
+	root, track := workFixture(t)
+	ctx := context.Background()
+	pending := func(context.Context, dvaqueue.Query) (dvaqueue.Result, error) {
+		return dvaqueue.Result{Attempt: 1, Status: "pending"}, nil
+	}
+	if err := updateDVAWork(ctx, root, track, pending); err != nil {
+		t.Fatal(err)
+	}
+	lookup := func(context.Context, dvaqueue.Query) (dvaqueue.Result, error) {
+		return dvaqueue.Result{}, &dvaqueue.SupersededError{Request: "20260101T123457Z-0123abcd", State: "pass"}
+	}
+	rows, err := sessionWork(ctx, root, lookup)
+	if err != nil || len(rows) != 1 || rows[0].State != "unknown" || rows[0].Detail != "superseded by 20260101T123457Z-0123abcd (reported state: pass)" {
+		t.Fatalf("rows=%+v err=%v", rows, err)
+	}
+}

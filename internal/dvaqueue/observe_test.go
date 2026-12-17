@@ -95,3 +95,35 @@ func TestDVAQueueRejectsInvalidInputAndResponses(t *testing.T) {
 		t.Fatal("invalid request was executed")
 	}
 }
+
+func TestDVAQueueSupersededNeverAdoptsReplacementResult(t *testing.T) {
+	const old = "20260101T123456Z-0123abcd"
+	const next = "20260101T123457Z-0123abcd"
+	q := Query{Request: old, Profile: "commit", Head: strings.Repeat("a", 40), Base: strings.Repeat("b", 40), CommonDir: "/repo/.git"}
+	for _, valid := range []bool{true, false} {
+		calls := 0
+		lookup := func(_ context.Context, args ...string) ([]byte, error) {
+			calls++
+			v := map[string]any{"version": 2, "exit_code": 0, "request_id": old, "profile": "commit", "head": q.Head, "base": q.Base, "common_dir": q.CommonDir, "rel_path": ".", "root": "/repo", "top": "/repo", "binding": strings.Repeat("c", 64), "state": "cancelled", "reason": "superseded", "superseded_by": next, "attempts": 0}
+			if calls == 2 {
+				v["request_id"], v["state"], v["head"] = next, "pass", strings.Repeat("d", 40)
+				if !valid {
+					v["common_dir"] = "/other/.git"
+				}
+			}
+			return json.Marshal(v)
+		}
+		got, err := observe(context.Background(), q, lookup)
+		var replacement *SupersededError
+		if got != (Result{}) || !errors.As(err, &replacement) || replacement.Request != next || calls != 2 {
+			t.Fatalf("got=%+v error=%v calls=%d", got, err, calls)
+		}
+		want := "unknown"
+		if valid {
+			want = "pass"
+		}
+		if replacement.State != want {
+			t.Fatalf("state=%q want=%q", replacement.State, want)
+		}
+	}
+}

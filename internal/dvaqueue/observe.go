@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,12 @@ import (
 
 type Query struct {
 	Request, Profile, Head, Base, CommonDir string
+}
+
+type SupersededError struct{ Request, State string }
+
+func (e *SupersededError) Error() string {
+	return fmt.Sprintf("superseded by %s (reported state: %s)", e.Request, e.State)
 }
 
 type Result struct {
@@ -80,21 +87,23 @@ func decodeObject(data []byte, dst any) error {
 }
 
 type showResponse struct {
-	Version    int     `json:"version"`
-	ExitCode   *int    `json:"exit_code"`
-	Request    string  `json:"request_id"`
-	Profile    string  `json:"profile"`
-	Subproject string  `json:"subproject"`
-	Head       string  `json:"head"`
-	Base       string  `json:"base"`
-	CommonDir  string  `json:"common_dir"`
-	RelPath    string  `json:"rel_path"`
-	Root       string  `json:"root"`
-	Top        string  `json:"top"`
-	Binding    string  `json:"binding"`
-	State      string  `json:"state"`
-	Attempts   *uint64 `json:"attempts"`
-	Receipt    string  `json:"receipt"`
+	Version      int     `json:"version"`
+	ExitCode     *int    `json:"exit_code"`
+	Request      string  `json:"request_id"`
+	Profile      string  `json:"profile"`
+	Subproject   string  `json:"subproject"`
+	Head         string  `json:"head"`
+	Base         string  `json:"base"`
+	CommonDir    string  `json:"common_dir"`
+	RelPath      string  `json:"rel_path"`
+	Root         string  `json:"root"`
+	Top          string  `json:"top"`
+	Binding      string  `json:"binding"`
+	State        string  `json:"state"`
+	Reason       string  `json:"reason"`
+	SupersededBy string  `json:"superseded_by"`
+	Attempts     *uint64 `json:"attempts"`
+	Receipt      string  `json:"receipt"`
 }
 
 type resultResponse struct {
@@ -151,6 +160,20 @@ func observe(ctx context.Context, q Query, lookup func(context.Context, ...strin
 		}
 		return Result{Attempt: *show.Attempts + 1, Status: "pending"}, nil
 	case "pass", "fail":
+	case "cancelled":
+		if show.Reason != "superseded" || !ValidRequest(show.SupersededBy) || show.SupersededBy == q.Request {
+			return Result{}, errors.New("DVA replacement unavailable")
+		}
+		state := "unknown"
+		nextRaw, nextErr := lookup(ctx, "ci", "queue", "show", show.SupersededBy, "--with-binding", "--json")
+		var next showResponse
+		if nextErr == nil && decodeObject(nextRaw, &next) == nil && next.Version == 2 && next.ExitCode != nil && *next.ExitCode == 0 && next.Request == show.SupersededBy && next.Profile == q.Profile && next.CommonDir == q.CommonDir && next.Base == q.Base && next.RelPath == "." && next.Subproject == "" && shaPattern.MatchString(next.Head) && len(next.Head) == len(q.Head) && bindingPattern.MatchString(next.Binding) {
+			switch next.State {
+			case "pending", "running", "pass", "fail", "cancelled", "unknown", "skipped":
+				state = next.State
+			}
+		}
+		return Result{}, &SupersededError{Request: show.SupersededBy, State: state}
 	default:
 		return Result{}, errors.New("DVA queue outcome unavailable")
 	}
