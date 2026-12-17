@@ -1,10 +1,12 @@
 package taskflow
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -132,5 +134,95 @@ func TestWorkViewObservationFailuresAreIsolated(t *testing.T) {
 	rows, err = sessionWork(ctx, root, lookup)
 	if err != nil || len(rows) != 1 || rows[0].State != state || rows[0].ObservationError == "" {
 		t.Fatalf("session rows=%+v err=%v", rows, err)
+	}
+}
+
+func TestWorkViewMixedBlockingAndOptionalAcceptance(t *testing.T) {
+	root, blocking := workFixture(t)
+	ctx := context.Background()
+	cardPath := filepath.Join(root, "tasks", "doing", "001-card.md")
+	originalCard, err := os.ReadFile(cardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := func(_ context.Context, q dvaqueue.Query) (dvaqueue.Result, error) {
+		if q.Request != blocking.Request {
+			t.Fatalf("unexpected initial request %q", q.Request)
+		}
+		return dvaqueue.Result{Attempt: 1, Status: "pending"}, nil
+	}
+	if err = updateDVAWork(ctx, root, blocking, initial); err != nil {
+		t.Fatal(err)
+	}
+	first := blocking
+	first.Mode = "non-blocking"
+	first.Request = "20260101T123457Z-0123abcd"
+	second := first
+	second.Request = "20260101T123458Z-0123abcd"
+	forbid := func(context.Context, dvaqueue.Query) (dvaqueue.Result, error) {
+		t.Fatal("optional tracking called provider")
+		return dvaqueue.Result{}, nil
+	}
+	for _, o := range []DVAWork{first, second} {
+		if err = updateDVAWork(ctx, root, o, forbid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sidecar := filepath.Join(root, "tasks", ".ce", "work-observations.yaml")
+	before, err := os.ReadFile(sidecar)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = updateDVAWork(ctx, root, first, forbid); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(sidecar)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("duplicate submission changed sidecar")
+	}
+	failed := func(_ context.Context, q dvaqueue.Query) (dvaqueue.Result, error) {
+		if q.Request != first.Request {
+			t.Fatalf("unexpected optional request %q", q.Request)
+		}
+		return dvaqueue.Result{}, errors.New("synthetic provider failure")
+	}
+	if err = updateDVAWork(ctx, root, DVAWork{Action: "refresh", Mode: "non-blocking", Card: first.Card, Request: first.Request}, failed); err == nil {
+		t.Fatal("expected optional refresh failure")
+	}
+	card, err := os.ReadFile(cardPath)
+	if err != nil || !bytes.Equal(originalCard, card) {
+		t.Fatal("card bytes changed")
+	}
+	head := strings.TrimSpace(gitAt(t, root, "rev-parse", "HEAD"))
+	calls := 0
+	status := "pending"
+	mismatch := false
+	lookup := func(_ context.Context, q dvaqueue.Query) (dvaqueue.Result, error) {
+		calls++
+		if q.Request != blocking.Request || q.Head != head || q.Base != head || q.Profile != blocking.Profile {
+			t.Fatalf("unexpected blocking query %+v", q)
+		}
+		if mismatch {
+			return dvaqueue.Result{}, errors.New("mismatched candidate")
+		}
+		return dvaqueue.Result{Attempt: 1, Status: status}, nil
+	}
+	check := func(want string) {
+		t.Helper()
+		calls = 0
+		rows, e := sessionWork(ctx, root, lookup)
+		if e != nil || len(rows) != 1 || rows[0].State != want || len(rows[0].Observations) != 2 || rows[0].Observations[0].Reason != "lookup_failed" || rows[0].Observations[1].Reason != "never_observed" || calls != 1 {
+			t.Fatalf("want=%s calls=%d rows=%+v err=%v", want, calls, rows, e)
+		}
+	}
+	check("waiting")
+	status = "satisfied"
+	mismatch = true
+	check("unknown")
+	mismatch = false
+	check("ready-to-resume")
+	card, err = os.ReadFile(cardPath)
+	if err != nil || !bytes.Equal(originalCard, card) {
+		t.Fatal("session changed card bytes")
 	}
 }
