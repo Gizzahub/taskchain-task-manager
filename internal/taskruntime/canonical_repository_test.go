@@ -32,10 +32,46 @@ func canonicalTestRepo(t *testing.T, separate bool) (string, string) {
 		args = append(args, "--separate-git-dir="+filepath.Join(base, "separate metadata"))
 	}
 	canonicalTestGit(t, base, append(args, primary)...)
+	// Synthetic repositories share this local setting with their linked
+	// worktrees. Keep repository ignore rules, but exclude the user's patterns.
+	canonicalTestGit(t, primary, "config", "--local", "core.excludesFile", os.DevNull)
 	canonicalTestGit(t, primary, "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "synthetic fixture")
 	linked := filepath.Join(base, "linked with spaces")
 	canonicalTestGit(t, primary, "worktree", "add", "--quiet", "--detach", linked)
 	return primary, linked
+}
+
+func TestCanonicalTestRepoIsolatesGlobalIgnores(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
+	for name, contents := range map[string]string{
+		".gitconfig": "[core]\n\texcludesFile = ~/ignore\n",
+		"ignore":     ".ce/\n",
+	} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	primary, linked := canonicalTestRepo(t, false)
+	for _, root := range []string{primary, linked} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(ConfigFile)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, contents := range map[string]string{
+			ConfigFile:   "schema-version: 5\n",
+			".gitignore": "local-only\n",
+			"local-only": "ignored\n",
+		} {
+			if err := os.WriteFile(filepath.Join(root, name), []byte(contents), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		canonicalTestGit(t, root, "add", "--", ConfigFile)
+		if got := strings.TrimSpace(canonicalTestGit(t, root, "check-ignore", "local-only")); got != "local-only" {
+			t.Fatalf("repository ignore rule lost in %s: %q", root, got)
+		}
+	}
 }
 
 type canonicalQueryRunner struct {
