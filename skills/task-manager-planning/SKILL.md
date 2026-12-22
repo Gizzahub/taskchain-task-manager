@@ -116,6 +116,15 @@ boundary and stop conditions. Explain grouping and identify the first ready
 unit. If none is ready, list the unresolved conditions without declaring the
 goal complete. Keep technical recommendations separate from user decisions.
 
+When the board is a TaskChain board and the installed CLI lists `batch-check`,
+also write the grouping as a
+[batch proposal](https://github.com/Gizzahub/taskchain-task-manager/blob/develop/docs/batch-check.md)
+in temporary storage and run `taskchain-task-manager task batch-check FILE --json`
+from the board root. Fix every reported violation or move the affected cards to
+`unresolved`. Exit 0 proves the structure only. Pass each `reviewUnits` item to
+a reviewer who did not write the proposal. If the command is missing, say that
+the structure was not checked.
+
 Before any later execution, the caller must recheck source, board, ownership,
 budget and authorization. The [lifecycle skill](../task-manager-lifecycle/SKILL.md)
 covers isolated execution. A plan alone grants no authority.

@@ -17,11 +17,11 @@ import (
 // taskUsage is the noun's one-line contract, shown when the noun itself is
 // mistyped. Per-subcommand misuse is reported by the subcommand, at the exit
 // code the pinned reference gives that subcommand's own refusals.
-const taskUsage = "usage: taskchain-task-manager task <list|new|move|archive|resolve|change-id|validate|lint|preflight|gate|gate-evidence|criterion-plan|criterion-verify|criterion-bind|criterion-run-pytest|criterion-attest-pytest|review-receipt|doctor|board|work|recommend|promote|issue-promote|plan-promote|backlog-promote|todo-run|doing-resume|review-run|blocked-recover|done-finalize|done-finalize-all|cleanup|maintenance|reconcile|run-doctor|run-start|run-status|run-list|run-handoff-plan|run-finish|run-recover|run-abort|run-close|run-settle|run-discard|integration> ..."
+const taskUsage = "usage: taskchain-task-manager task <list|new|move|archive|resolve|change-id|validate|lint|preflight|gate|gate-evidence|criterion-plan|criterion-verify|criterion-bind|criterion-run-pytest|criterion-attest-pytest|review-receipt|doctor|board|work|recommend|batch-check|promote|issue-promote|plan-promote|backlog-promote|todo-run|doing-resume|review-run|blocked-recover|done-finalize|done-finalize-all|cleanup|maintenance|reconcile|run-doctor|run-start|run-status|run-list|run-handoff-plan|run-finish|run-recover|run-abort|run-close|run-settle|run-discard|integration> ..."
 
 // taskCommandList is the unknown-command diagnostic. It names every command
 // this noun dispatches, in the same order as taskUsage.
-const taskCommandList = "list, new, move, archive, resolve, change-id, validate, lint, preflight, gate, gate-evidence, criterion-plan, criterion-verify, criterion-bind, criterion-run-pytest, criterion-attest-pytest, review-receipt, doctor, board, work, recommend, promote, issue-promote, plan-promote, backlog-promote, todo-run, doing-resume, review-run, blocked-recover, done-finalize, done-finalize-all, cleanup, maintenance, reconcile, run-doctor, run-start, run-status, run-list, run-handoff-plan, run-finish, run-recover, run-abort, run-close, run-settle, run-discard, integration"
+const taskCommandList = "list, new, move, archive, resolve, change-id, validate, lint, preflight, gate, gate-evidence, criterion-plan, criterion-verify, criterion-bind, criterion-run-pytest, criterion-attest-pytest, review-receipt, doctor, board, work, recommend, batch-check, promote, issue-promote, plan-promote, backlog-promote, todo-run, doing-resume, review-run, blocked-recover, done-finalize, done-finalize-all, cleanup, maintenance, reconcile, run-doctor, run-start, run-status, run-list, run-handoff-plan, run-finish, run-recover, run-abort, run-close, run-settle, run-discard, integration"
 
 // runTask dispatches the CE-parity `task` noun. The pinned reference splits
 // its refusals two ways, and the split is preserved here: what the caller
@@ -89,6 +89,8 @@ func runTask(args []string, out, errOut io.Writer) int {
 		err = taskBoard(ctx, args[1:], out)
 	case "recommend":
 		err = taskRecommend(ctx, args[1:], out)
+	case "batch-check":
+		err = taskBatchCheck(args[1:], out)
 	case "promote":
 		err = taskPromote(ctx, args[1:], out)
 	case "issue-promote":

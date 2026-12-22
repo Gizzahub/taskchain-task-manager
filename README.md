@@ -87,6 +87,10 @@ SHA-256 digest를 출력합니다. 보드 등록, TASK 존재 확인, 권한 부
 lock 디렉터리를 만들지 않습니다. 입력 한도와 동시 변경 경계는
 [Workspace 카드 묶음 조회](docs/workspace-context.md)를 따릅니다.
 
+`task batch-check`는 카드 묶음안과 남은 기준의 재배정안을 현재 보드와 대조해 누락, 중복,
+선행 순서, 저장소 혼합을 찾습니다. 묶음의 뜻은 판단하지 않습니다. 입력 형식은
+[묶음안 검사](docs/batch-check.md)를 따릅니다.
+
 에이전트가 정확히 하나의 writer-coordinated 조회와 bounded no-write snapshot 중 선택할 때는
 [workspace integration skill](skills/task-manager-workspace/SKILL.md)을 사용하세요.
 재현 가능한 manifest·합성 보드·출력은 번들 안의
