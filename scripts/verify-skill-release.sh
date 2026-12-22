@@ -17,7 +17,7 @@ GOWORK=off go build -trimpath -buildvcs=false -mod=readonly -o "$work/installer"
 # Compare against independent Git exports, including dotfiles and extra paths.
 git archive "$base" skills | tar -xf - -C "$work/base"
 git archive "$target" skills | tar -xf - -C "$work/target"
-for skill in workspace lifecycle discovery planning autonomous; do
+for skill in workspace lifecycle discovery planning autonomous intake; do
     test -s "$work/target/skills/task-manager-$skill/SKILL.md" || {
         echo "missing required skill: $skill" >&2
         exit 1

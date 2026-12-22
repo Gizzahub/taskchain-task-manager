@@ -27,7 +27,10 @@ or finalize them when a goal or an integration succeeds.
 Before inspecting items, check the caller's execution request and host
 authority. For a queued single item or an approved sequence of task groups
 (waves), read [execution boundaries](references/execution.md) first. Apply
-its admission, stop and review rules before the general loop below. Never
+its admission, stop and review rules before the general loop below. When
+the host explicitly declares a board drain (process every eligible card, verify
+the combined result once, report decisions at the end), follow
+[board drain](references/board-drain.md) instead of the wave rules. Never
 switch modes to bypass a block. If the queue contract is ambiguous, report
 the missing host decision. Ordinary goal planning grants no queue authority.
 
@@ -68,7 +71,9 @@ the missing host decision. Ordinary goal planning grants no queue authority.
    unresolved criterion, failure cause and available evidence with the last
    attempt. Without a relevant change, block that retry and its dependents.
    Continue unrelated eligible work only where the execution contract permits it.
-   Do not expand scope, reset counters or poll indefinitely.
+   Do not expand scope, reset counters or poll indefinitely. Send new problems
+   and prerequisites owned by another repository through the
+   [intake skill](../task-manager-intake/SKILL.md).
 5. Report the decision, completed outcomes, delivery references, check results,
    remaining allowance and unresolved conditions. On stop, include the last
    confirmed step and the next safe observation for each unfinished run.

@@ -45,7 +45,9 @@ a closed card, empty queue or exhausted budget as success evidence.
 2. If every required criterion is proven, report achieved and stop, even if
    optional improvements remain or the final attempt consumed the budget.
 3. If a goal-wide limit is exhausted, report budget exhausted and unmet criteria.
-4. Apply [queue stop rules](execution.md) before considering a new unit.
+   A declared [board drain](board-drain.md) first runs its reserved final verification.
+4. Apply [queue stop rules](execution.md), or those of a declared board drain,
+   before considering a new unit.
    If an authorized unit can advance the goal within those limits, continue.
    List blocked siblings separately. A units-only limit affects that unit alone.
 5. Otherwise report decision required for outstanding user choices or blocked

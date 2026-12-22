@@ -129,6 +129,51 @@ Before any later execution, the caller must recheck source, board, ownership,
 budget and authorization. The [lifecycle skill](../task-manager-lifecycle/SKILL.md)
 covers isolated execution. A plan alone grants no authority.
 
+## Residual work from partial cards
+
+Use this path when a card meets only some of its completion criteria. It does
+not relax the conditions of the successor path above. Return a proposal only.
+The authorized board writer creates cards and changes the source card.
+
+1. If the card waits only for a decision or an external result and its scope is
+   unchanged, propose resuming it. Create nothing new.
+2. Classify every criterion of the source as met, unmet or unverified. Keep the
+   evidence for met criteria on the source. Treat unverified as remaining work.
+3. For each remaining criterion search the existing cards first. If an open card
+   already covers it, link to that card. Otherwise assign it to one new card.
+   Each criterion appears exactly once, and each new card names its source card
+   and criterion.
+4. Combine remaining criteria from several sources only under the rules in
+   [Group by acceptance](#group-by-acceptance). Keep them apart when dependencies,
+   repository, integration target, permission or recovery boundary differ.
+5. Name the dependents that need a remaining criterion, and propose moving their
+   dependency to the card that now holds it.
+6. Write the proposal in the `residual` and `newCards` format of `task batch-check`
+   and run the check. Met becomes `satisfied`, an existing card `linked` and a
+   new card `assigned`. Have someone other than the author confirm each
+   `reviewUnits` item. If a link or a grouping is uncertain, do not make it.
+
+The source keeps its met criteria, their evidence and the destination of each
+moved criterion. Never mark a moved criterion as met. New cards belong to a
+later run and add nothing to the scope or budget of the current one.
+
+### Residual examples
+
+Card P has criteria P1 (save the receipt, met), P2 (show a save error) and
+P3 (reopen after reload). Card Q has Q1 (list exports, met) and Q2 (show an
+export error). All changes share one repository and boundary unless stated.
+
+- **Combine.** One error banner satisfies P2 and Q2. Assign both to new card
+  `error-banner` with a quote from P and from Q. Assign P3 to `reopen`. P1 and
+  Q1 stay satisfied with their evidence. All five criteria are placed once.
+- **Split.** Q belongs to another repository. Assign P2 and Q2 to two new cards.
+  One shared card fails the check with `boundary-mixed`.
+- **Link.** Open card R already requires reopening after reload. Link P3 to R
+  and create no card for it.
+- **Wrong link.** P3 is linked to open card S, which only renames the reload
+  button. The check passes because S exists and is open. The reviewer reads S,
+  rejects the link, and P3 goes to a new card.
+
 ## Synthetic example
 
 A declared board at r7 has ready A (connect the receipt store) and B (restore
