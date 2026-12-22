@@ -40,9 +40,9 @@ func (s *Service) Close(ctx context.Context, task, reason string) (Response, int
 	if !executionAdministrator(cfg, performer) {
 		return response(StatusBlocked, task, "caller is not a repository-designated execution administrator", "run as a declared administrator"), 1
 	}
-	unlock, err := store.lock()
+	unlock, err := store.lockWait(ctx, s.lockContentionWait(), contentionPoll)
 	if err != nil {
-		return response(StatusBlocked, task, err.Error(), "inspect mutation lock"), 1
+		return s.lockRefusal(ctx, store, task, err, "inspect mutation lock"), 1
 	}
 	defer unlock()
 	executions, err = store.load()

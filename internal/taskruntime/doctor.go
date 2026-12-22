@@ -9,6 +9,12 @@ import (
 // Doctor checks the declaration, host, provider, ledger, and Worktrunk.
 // It does not take the mutation lock and it does not delete one.
 func (s *Service) Doctor(ctx context.Context) Response {
+	return s.doctor(ctx, true)
+}
+
+// doctor does not refuse a live mutation lock when observeLock is false. A mutating
+// command waits for that lock itself, and later holds it.
+func (s *Service) doctor(ctx context.Context, observeLock bool) Response {
 	res := response(StatusActive, "", "task runtime dependencies are ready", "ce task run-start <task> --type <type>", "run-start", "run-status", "run-list")
 	cfg, err := s.config()
 	if err != nil {
@@ -52,7 +58,7 @@ func (s *Service) Doctor(ctx context.Context) Response {
 	if lock, err := store.lockInfo(s.now()); err == nil && lock.Reclaimable {
 		res.Lock = &lock
 		res.Warnings = append(res.Warnings, fmt.Sprintf("mutation lock %s names dead pid %d on this host; the next mutating command reclaims it", store.lockPath(), lock.PID))
-	} else if err == nil {
+	} else if err == nil && observeLock {
 		res.Status, res.Reason, res.NextAction = StatusBlocked, "stale or active mutation lock: "+store.lockPath(), "inspect the lock owner; do not delete it automatically"
 		res.Lock = &lock
 		return res

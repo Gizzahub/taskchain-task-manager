@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRunCommandHelpAndRefusals(t *testing.T) {
@@ -152,6 +153,8 @@ func TestRunMalformedLedgerPreservesBytes(t *testing.T) {
 }
 
 func TestRunHeldLockIsNotDeleted(t *testing.T) {
+	runContentionWait = 20 * time.Millisecond
+	t.Cleanup(func() { runContentionWait = 0 })
 	isolateRunEnv(t)
 	fx := newRunFixture(t)
 	body := "pid=" + strconv.Itoa(os.Getpid()) + " host=" + lockHostForTest(t) + " created=2026-01-01T00:00:00Z\n"

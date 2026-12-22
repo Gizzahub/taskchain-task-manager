@@ -2,9 +2,43 @@ package taskruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 )
+
+type startReadiness struct {
+	owner        Owner
+	worktreeRoot string
+	warnings     []string
+}
+
+// startPreflight checks identity, declaration and dependencies. It leaves the
+// mutation lock to Start, which waits for it or already holds it.
+func (s *Service) startPreflight(ctx context.Context, task string) (startReadiness, *Response) {
+	owner, _, err := s.resolveOwner(ctx)
+	if err != nil {
+		res := response(StatusBlocked, task, err.Error(), identityNextAction(err))
+		appendIdentityDiagnostic(&res, err)
+		return startReadiness{}, &res
+	}
+	cfg, err := s.config()
+	if err != nil {
+		res := response(StatusBlocked, task, err.Error(), "run ce task run-doctor")
+		return startReadiness{}, &res
+	}
+	doctor := s.doctor(ctx, false)
+	if doctor.Status == StatusBlocked {
+		doctor.Task = task
+		return startReadiness{}, &doctor
+	}
+	root, err := s.worktreeRoot(cfg, owner.Host)
+	if err != nil {
+		res := response(StatusBlocked, task, err.Error(), "declare this host in worktree-roots")
+		return startReadiness{}, &res
+	}
+	return startReadiness{owner: owner, worktreeRoot: root, warnings: doctor.Warnings}, nil
+}
 
 // Start creates one execution. An unfinished execution is never handed back
 // unless resume is set: actor, host, and kind cannot tell two sessions of
@@ -26,35 +60,30 @@ func (s *Service) Start(ctx context.Context, task, kind string, resume bool, pur
 	if task == "" || !ValidType(kind) {
 		return response(StatusBlocked, task, "task, a valid --type, and purpose delivery|experiment|review are required", "use feat|fix|refactor|docs|test|chore|perf")
 	}
-	owner, _, err := s.resolveOwner(ctx)
-	if err != nil {
-		res := response(StatusBlocked, task, err.Error(), identityNextAction(err))
-		appendIdentityDiagnostic(&res, err)
-		return res
-	}
-	cfg, err := s.config()
-	if err != nil {
-		return response(StatusBlocked, task, err.Error(), "run ce task run-doctor")
-	}
-	doctor := s.Doctor(ctx)
-	if doctor.Status == StatusBlocked {
-		doctor.Task = task
-		return doctor
-	}
-	identityWarnings := doctor.Warnings
-	worktreeRoot, err := s.worktreeRoot(cfg, owner.Host)
-	if err != nil {
-		return response(StatusBlocked, task, err.Error(), "declare this host in worktree-roots")
+	ready, refused := s.startPreflight(ctx, task)
+	if refused != nil {
+		return *refused
 	}
 	store, err := s.store(ctx)
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "run ce task run-doctor")
 	}
 	unlock, err := store.lock()
+	waited := errors.Is(err, errMutationLockExists)
+	if waited {
+		unlock, err = store.lockWait(ctx, s.lockContentionWait(), contentionPoll)
+	}
 	if err != nil {
-		return response(StatusBlocked, task, err.Error(), "retry after the current mutation completes")
+		return s.lockRefusal(ctx, store, task, err, "inspect the mutation lock with run-doctor")
 	}
 	defer unlock()
+	if waited {
+		// The first preflight describes the state before the wait.
+		if ready, refused = s.startPreflight(ctx, task); refused != nil {
+			return *refused
+		}
+	}
+	owner, worktreeRoot, identityWarnings := ready.owner, ready.worktreeRoot, ready.warnings
 	executions, err := store.load()
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "inspect task runtime metadata")

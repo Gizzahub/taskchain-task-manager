@@ -19,7 +19,10 @@ type Service struct {
 	// it nil so Check and Run are the documented integrate invocations.
 	provider IntegrationProvider
 	// Test override for the production ten-minute outcome relock bound.
-	finishRelockWait  time.Duration
+	finishRelockWait time.Duration
+	// contentionWait bounds a mutating command's wait for another holder of
+	// the mutation lock. Zero selects defaultContentionWait.
+	contentionWait    time.Duration
 	claimProcessStart func(context.Context, int) (time.Time, error)
 	// sourcePollInterval is how often run-finish re-reads the source tip
 	// during the integration check. Zero selects the default.
@@ -28,6 +31,12 @@ type Service struct {
 
 func NewService(root string, runner CommandRunner) *Service {
 	return &Service{root: root, runner: runner, now: time.Now}
+}
+
+// WithContentionWait replaces the bound on waiting for the mutation lock.
+func (s *Service) WithContentionWait(wait time.Duration) *Service {
+	s.contentionWait = wait
+	return s
 }
 
 func response(status, task, reason, next string, actions ...string) Response {

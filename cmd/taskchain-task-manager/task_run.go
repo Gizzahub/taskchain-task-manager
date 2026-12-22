@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/taskruntime"
 )
@@ -25,12 +26,15 @@ const (
 		"records in the same order.\n"
 )
 
+// runContentionWait shortens the mutation lock wait in tests. Zero keeps the default.
+var runContentionWait time.Duration
+
 func newRunService() (*taskruntime.Service, error) {
 	wd, err := os.Getwd()
 	if err != nil {
 		return nil, err
 	}
-	return taskruntime.NewService(taskruntime.EnclosingRepository(wd), taskruntime.NewExecutor()), nil
+	return taskruntime.NewService(taskruntime.EnclosingRepository(wd), taskruntime.NewExecutor()).WithContentionWait(runContentionWait), nil
 }
 
 func taskRunDoctor(args []string, out io.Writer) error {

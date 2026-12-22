@@ -104,26 +104,7 @@ func TestStartRefusesPersistedPurposeBranchMismatchBeforeResume(t *testing.T) {
 	beforeReceipts := w.receipts()
 
 	service := w.service()
-	service.runner = scriptRunner{fn: func(ctx context.Context, request CommandRequest) (CommandResult, error) {
-		if request.Command == providerGZGit {
-			result := CommandResult{Command: request.Command, Args: request.Args, WorkDir: request.WorkDir, Executable: "/usr/bin/gz-git"}
-			switch {
-			case sameArgs(request.Args, "--version"):
-				result.Stdout = "gz-git version 1.0.0\n"
-			case sameArgs(request.Args, "integrate", "--help"):
-				result.Stdout = "Usage:\n  gz-git integrate [command]\nAvailable Commands:\n  check inspect\n  run integrate\n"
-			case len(request.Args) == 3 && request.Args[0] == "integrate" && request.Args[2] == "--help":
-				result.Stdout = "Usage:\n  gz-git integrate " + request.Args[1] + " [flags]\nFlags:\n  --no-fetch no fetch\n  --release release\n  --target target\n  --expect-source source\n"
-			default:
-				result.ExitCode = 1
-			}
-			return result, nil
-		}
-		if request.Command == "wt" && sameArgs(request.Args, "--version") {
-			return CommandResult{Command: "wt", Args: request.Args, WorkDir: request.WorkDir, Stdout: "wt 0.80.0\n"}, nil
-		}
-		return w.run(ctx, request)
-	}}
+	service.runner = w.readyRunner()
 	for _, purposes := range [][]string{nil, {string(PurposeExperiment)}} {
 		result := service.Start(context.Background(), w.execution.Task, w.execution.Type, true, purposes...)
 		if result.Status != StatusBlocked || !strings.Contains(result.Reason, "execution purpose or branch is invalid") {

@@ -44,9 +44,9 @@ func (s *Service) Settle(ctx context.Context, task string) (Response, int) {
 			return response(StatusBlocked, task, err.Error(), "inspect the surviving task and source refs"), 1
 		}
 	}
-	unlock, err := store.lock()
+	unlock, err := store.lockWait(ctx, s.lockContentionWait(), contentionPoll)
 	if err != nil {
-		return response(StatusBlocked, task, err.Error(), "inspect the mutation lock with run-doctor"), 1
+		return s.lockRefusal(ctx, store, task, err, "inspect the mutation lock with run-doctor"), 1
 	}
 	defer unlock()
 	executions, err = store.load()

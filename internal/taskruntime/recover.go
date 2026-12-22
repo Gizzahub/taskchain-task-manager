@@ -20,9 +20,9 @@ func (s *Service) Recover(ctx context.Context, task string, claimDead ...bool) (
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "run ce task run-doctor"), 1
 	}
-	unlock, err := store.lock()
+	unlock, err := store.lockWait(ctx, s.lockContentionWait(), contentionPoll)
 	if err != nil {
-		return response(StatusBlocked, task, err.Error(), "inspect the mutation lock with run-doctor"), 1
+		return s.lockRefusal(ctx, store, task, err, "inspect the mutation lock with run-doctor"), 1
 	}
 	defer unlock()
 	executions, err := store.load()

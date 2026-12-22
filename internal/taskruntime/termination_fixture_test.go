@@ -197,6 +197,30 @@ func (w *endWorld) run(_ context.Context, req CommandRequest) (CommandResult, er
 	return res, nil
 }
 
+// readyRunner answers the doctor probes that run does not script.
+func (w *endWorld) readyRunner() scriptRunner {
+	return scriptRunner{fn: func(ctx context.Context, request CommandRequest) (CommandResult, error) {
+		if request.Command == providerGZGit {
+			result := CommandResult{Command: request.Command, Args: request.Args, WorkDir: request.WorkDir, Executable: "/usr/bin/gz-git"}
+			switch {
+			case sameArgs(request.Args, "--version"):
+				result.Stdout = "gz-git version 1.0.0\n"
+			case sameArgs(request.Args, "integrate", "--help"):
+				result.Stdout = "Usage:\n  gz-git integrate [command]\nAvailable Commands:\n  check inspect\n  run integrate\n"
+			case len(request.Args) == 3 && request.Args[0] == "integrate" && request.Args[2] == "--help":
+				result.Stdout = "Usage:\n  gz-git integrate " + request.Args[1] + " [flags]\nFlags:\n  --no-fetch no fetch\n  --release release\n  --target target\n  --expect-source source\n"
+			default:
+				result.ExitCode = 1
+			}
+			return result, nil
+		}
+		if request.Command == "wt" && sameArgs(request.Args, "--version") {
+			return CommandResult{Command: "wt", Args: request.Args, WorkDir: request.WorkDir, Stdout: "wt 0.80.0\n"}, nil
+		}
+		return w.run(ctx, request)
+	}}
+}
+
 func sameArgs(got []string, want ...string) bool {
 	if len(got) != len(want) {
 		return false

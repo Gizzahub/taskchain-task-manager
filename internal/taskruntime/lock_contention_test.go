@@ -1,0 +1,173 @@
+package taskruntime
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// contendedWorld holds the mutation lock under a scripted pid. probe runs each
+// time a command asks whether that pid is alive, so a test can change the lock
+// at an exact point without sleeping.
+func contendedWorld(t *testing.T, probe func(call int, lockPath string) bool) (*endWorld, *Service, string) {
+	t.Helper()
+	w := newEndWorld(t)
+	admin := "schema-version: 3\nrepository-id: sample-repo\nworktree-roots:\n  testhost: " + filepath.Dir(w.worktree) +
+		"\nintegration-provider: gz-git\nintegration-network-policy: allow\nexecution-administrators:\n  - {actor: tester, host: testhost, kind: agent}\n"
+	if err := os.WriteFile(filepath.Join(w.root, ConfigFile), []byte(admin), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path := newStateStore(w.common).lockPath()
+	body := fmt.Sprintf("pid=4242 host=%s created=2026-10-11T00:59:00Z\n", lockHost())
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	orig := pidRunning
+	t.Cleanup(func() { pidRunning = orig })
+	calls := 0
+	pidRunning = func(int) bool {
+		calls++
+		return probe(calls, path)
+	}
+	svc := w.service()
+	svc.runner = w.readyRunner()
+	return w, svc, body
+}
+
+func TestContentionTimeoutNamesHolderAndSafeRerun(t *testing.T) {
+	ctx := context.Background()
+	commands := map[string]func(*Service) (Response, int){
+		"start":   func(s *Service) (Response, int) { return s.Start(ctx, "sample-task", TypeFeat, true), 1 },
+		"finish":  func(s *Service) (Response, int) { return s.Finish(ctx, "sample-task") },
+		"recover": func(s *Service) (Response, int) { return s.Recover(ctx, "sample-task") },
+		"abort":   func(s *Service) (Response, int) { return s.Abort(ctx, "sample-task", "") },
+		"discard": func(s *Service) (Response, int) { return s.Discard(ctx, "sample-task", "gone", "") },
+		"settle":  func(s *Service) (Response, int) { return s.Settle(ctx, "sample-task") },
+		"close":   func(s *Service) (Response, int) { return s.Close(ctx, "sample-task", "gone") },
+	}
+	for name, call := range commands {
+		t.Run(name, func(t *testing.T) {
+			w, svc, body := contendedWorld(t, func(int, string) bool { return true })
+			svc.WithContentionWait(20 * time.Millisecond)
+			if name == "settle" {
+				// Settle refuses an existing worktree before it locks.
+				if err := os.RemoveAll(w.worktree); err != nil {
+					t.Fatal(err)
+				}
+			}
+			executions, receipts := w.executions(), w.receipts()
+			res, code := call(svc)
+			if code != 1 || res.Status != StatusBlocked || !strings.Contains(res.Reason, "task runtime mutation lock exists") || !strings.Contains(res.Reason, "waited 20ms for pid 4242") {
+				t.Fatalf("code=%d response=%+v", code, res)
+			}
+			if res.Lock == nil || res.Lock.PID != 4242 || res.Lock.Host != lockHost() || res.Lock.Reclaimable {
+				t.Fatalf("holder=%+v", res.Lock)
+			}
+			if !strings.Contains(res.NextAction, "changed nothing; run the same command again") || strings.Contains(res.NextAction, "remove") || strings.Contains(res.NextAction, "delete") {
+				t.Fatalf("next=%q", res.NextAction)
+			}
+			if mustText(t, newStateStore(w.common).lockPath()) != body || w.executions() != executions || w.receipts() != receipts {
+				t.Fatal("refused command changed the lock or the ledger")
+			}
+		})
+	}
+}
+
+func TestContentionReleasedWithinBoundSucceeds(t *testing.T) {
+	for _, mode := range []string{"released", "holder died"} {
+		t.Run(mode, func(t *testing.T) {
+			w, svc, _ := contendedWorld(t, func(call int, path string) bool {
+				switch {
+				case call == 1:
+					return true
+				case mode == "holder died":
+					return false
+				case call == 2:
+					if err := os.Remove(path); err != nil {
+						t.Error(err)
+					}
+				}
+				return true
+			})
+			res, code := svc.Abort(context.Background(), "sample-task", "")
+			if code != 0 || res.Status != StatusAborted || res.Lock != nil {
+				t.Fatalf("code=%d response=%+v", code, res)
+			}
+			if _, err := os.Stat(newStateStore(w.common).lockPath()); !os.IsNotExist(err) {
+				t.Fatalf("lock remains: %v", err)
+			}
+		})
+	}
+}
+
+func TestContentionCancellationLeavesHolder(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w, svc, body := contendedWorld(t, func(int, string) bool {
+		cancel()
+		return true
+	})
+	receipts := w.receipts()
+	res, code := svc.Abort(ctx, "sample-task", "")
+	if code != 1 || !strings.Contains(res.Reason, "canceled") || !strings.Contains(res.NextAction, "run the same command again") {
+		t.Fatalf("code=%d response=%+v", code, res)
+	}
+	if mustText(t, newStateStore(w.common).lockPath()) != body || w.receipts() != receipts {
+		t.Fatal("canceled wait changed the lock or the ledger")
+	}
+}
+
+func TestContentionDoesNotWaitForReclaimFailure(t *testing.T) {
+	w, svc, _ := contendedWorld(t, func(int, string) bool { return false })
+	if err := os.WriteFile(newStateStore(w.common).guardPath(), []byte("held\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc.WithContentionWait(time.Hour)
+	res, code := svc.Abort(context.Background(), "sample-task", "")
+	if code != 1 || !strings.Contains(res.Reason, "reclaim is in progress or was interrupted") || res.Lock != nil || strings.Contains(res.NextAction, "same command") {
+		t.Fatalf("code=%d response=%+v", code, res)
+	}
+}
+
+// The doctor probe is call 1 and the first lock attempt is call 2. Releasing
+// at call 2 makes Start wait once and then repeat its checks under the lock.
+func TestStartRepeatsPreflightAfterWaiting(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		t.Run(fmt.Sprintf("config broken %v", broken), func(t *testing.T) {
+			var w *endWorld
+			var svc *Service
+			w, svc, _ = contendedWorld(t, func(call int, path string) bool {
+				if call != 2 {
+					return true
+				}
+				if broken {
+					if err := os.WriteFile(filepath.Join(w.root, ConfigFile), []byte("schema-version: ["), 0o644); err != nil {
+						t.Error(err)
+					}
+				}
+				if err := os.Remove(path); err != nil {
+					t.Error(err)
+				}
+				return true
+			})
+			before := w.executions()
+			want := StatusActive
+			if broken {
+				want = StatusBlocked
+			}
+			if res := svc.Start(context.Background(), "sample-task", TypeFeat, true); res.Status != want {
+				t.Fatalf("want %s, response=%+v", want, res)
+			}
+			if w.executions() != before {
+				t.Fatal("start changed the recorded execution")
+			}
+			if _, err := os.Stat(newStateStore(w.common).lockPath()); !os.IsNotExist(err) {
+				t.Fatalf("lock remains: %v", err)
+			}
+		})
+	}
+}

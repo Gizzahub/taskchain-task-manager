@@ -61,7 +61,7 @@ func TestAbortPreservesMalformedLedgerAndLiveLock(t *testing.T) {
 	if err := os.WriteFile(lockPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	locked, lockedCode := w.service().Abort(context.Background(), "sample-task", "")
+	locked, lockedCode := w.service().WithContentionWait(20*time.Millisecond).Abort(context.Background(), "sample-task", "")
 	if lockedCode != 1 || !strings.Contains(locked.Reason, "mutation lock") || !strings.Contains(locked.NextAction, "run-doctor") {
 		t.Fatalf("lock code=%d reason=%q next=%q", lockedCode, locked.Reason, locked.NextAction)
 	}
@@ -72,8 +72,8 @@ func TestAbortPreservesMalformedLedgerAndLiveLock(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(w.root, ConfigFile), []byte(admin), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	closed, closedCode := w.service().Close(context.Background(), "sample-task", "gone")
-	if closedCode != 1 || closed.NextAction != "inspect mutation lock" || mustText(t, lockPath) != body {
+	closed, closedCode := w.service().WithContentionWait(20*time.Millisecond).Close(context.Background(), "sample-task", "gone")
+	if closedCode != 1 || !strings.Contains(closed.NextAction, "run-doctor") || mustText(t, lockPath) != body {
 		t.Fatalf("close lock code=%d reason=%q next=%q", closedCode, closed.NextAction, closed.Reason)
 	}
 }

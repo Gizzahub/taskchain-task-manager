@@ -27,9 +27,9 @@ func (s *Service) finish(ctx context.Context, task string, binding *requestBindi
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "run ce task run-doctor"), 1
 	}
-	unlock, err := store.lock()
+	unlock, err := store.lockWait(finishCtx, s.lockContentionWait(), contentionPoll)
 	if err != nil {
-		return response(StatusBlocked, task, err.Error(), "inspect the mutation lock with run-doctor"), 1
+		return s.lockRefusal(finishCtx, store, task, err, "inspect the mutation lock with run-doctor"), 1
 	}
 	defer func() {
 		if unlock != nil {
@@ -239,6 +239,7 @@ func (s *Service) finish(ctx context.Context, task string, binding *requestBindi
 			}
 			r := response(StatusBlocked, task, "integration provider completed but the mutation lock could not be reacquired: "+lockErr.Error(), "run-status", "run-status")
 			r.Execution, r.Diagnostics = &execution, diagnostics
+			r.Lock = store.heldLock(s.now())
 			return r, code, false
 		}
 		current, loadErr := store.load()
