@@ -152,6 +152,7 @@ The authorized board writer creates cards and changes the source card.
    and run the check. Met becomes `satisfied`, an existing card `linked` and a
    new card `assigned`. Have someone other than the author confirm each
    `reviewUnits` item. If a link or a grouping is uncertain, do not make it.
+   Check again right before the cards are registered.
 
 The source keeps its met criteria, their evidence and the destination of each
 moved criterion. Never mark a moved criterion as met. New cards belong to a
@@ -164,8 +165,9 @@ P3 (reopen after reload). Card Q has Q1 (list exports, met) and Q2 (show an
 export error). All changes share one repository and boundary unless stated.
 
 - **Combine.** One error banner satisfies P2 and Q2. Assign both to new card
-  `error-banner` with a quote from P and from Q. Assign P3 to `reopen`. P1 and
-  Q1 stay satisfied with their evidence. All five criteria are placed once.
+  `error-banner` with its shared acceptance and a quote from P and from Q. Assign
+  P3 to `reopen`. P1 and Q1 stay satisfied with their evidence. All five
+  criteria are placed once.
 - **Split.** Q belongs to another repository. Assign P2 and Q2 to two new cards.
   One shared card fails the check with `boundary-mixed`.
 - **Link.** Open card R already requires reopening after reload. Link P3 to R

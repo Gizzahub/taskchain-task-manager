@@ -33,8 +33,8 @@ Set aside one final verification from the total budget before the first card.
    [planning skill](../../task-manager-planning/SKILL.md). Run only a grouping
    that passes `taskchain-task-manager task batch-check` and whose `reviewUnits`
    were confirmed by someone other than its author. Check again right before
-   execution if any card changed. If the command is unavailable, report the
-   missing capability and do not start.
+   execution and on resume, and move cards closed since then to `excluded`. If
+   the command is unavailable, report the missing capability and do not start.
 2. When a card fails or needs a user decision, record the reason and exclude
    that card and its dependents. Continue with every other card, across group
    boundaries. A dependent that never started consumes no attempt.
@@ -113,9 +113,10 @@ decision item.
 
 ## Synthetic cases
 
-Unit 1 holds A, its dependent B and independent C. Unit 2 holds independent D
-and E. The host declares all values, two attempts per card and ten in total,
-one of them reserved for the final verification.
+Execution group 1 holds A, its dependent B and independent C. Group 2 holds
+independent D and E. Each card is its own integration unit. The host declares
+all values, two attempts per card and nine in total. One of the nine is reserved
+for the final verification.
 
 - **One failure.** A fails twice. Exclude B without charge and process C, D and
   E. Run the final verification once on the candidate holding C, D and E. In the
@@ -126,11 +127,12 @@ one of them reserved for the final verification.
   pass its required checks and rerun the failed check with the affected range.
   Report the first failure and the later pass. With no attempt left, leave D
   incomplete and revert it or raise a decision.
-- **Budget spent.** The nine unreserved attempts are gone before E starts. Report
-  E as budget spent, then still run the final verification from the reserved share.
-- **User stop.** The user stops the run after C. Start neither D nor the final
-  verification. Report both as not run.
-- **Resume.** The run was interrupted after C was integrated. Skip C, restore the
-  spent attempts and collected decisions, and continue at D.
+- **Budget spent.** A, B, C and D each pass on their second attempt, which spends
+  the eight unreserved attempts before E starts. Report E as budget spent, then
+  still run the final verification from the reserved share.
+- **User stop.** The user stops the run after C. Do not start D, E or the final
+  verification. Report all three as not run.
+- **Resume.** The run was interrupted after A, B and C were integrated. Skip them,
+  restore the spent attempts and collected decisions, and continue at D.
 - **Missing value.** Required checks were not declared. Start no card and report
   the missing value.
