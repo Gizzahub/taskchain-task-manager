@@ -3,6 +3,7 @@ package taskflow
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -47,13 +48,8 @@ type batchChecker struct {
 // CheckBatchProposal compares a proposal with the current board and collects
 // every structural violation. It reads the board and changes nothing.
 func CheckBatchProposal(root string, proposal *BatchProposal) (*BatchCheckReport, error) {
-	board := filepath.Join(root, tasksDirName())
-	info, err := os.Stat(board)
-	if err != nil {
-		return nil, fmt.Errorf("open tasks tree: %w", err)
-	}
-	if !info.IsDir() {
-		return nil, fmt.Errorf("open tasks tree: %s is not a directory", board)
+	if err := requireReadableBoard(root); err != nil {
+		return nil, err
 	}
 	cards, err := FindCards(root, false)
 	if err != nil {
@@ -75,6 +71,40 @@ func CheckBatchProposal(root string, proposal *BatchProposal) (*BatchCheckReport
 	c.checkResidual(proposal)
 	c.report.Valid = len(c.report.Violations) == 0
 	return c.report, nil
+}
+
+// requireReadableBoard refuses a board FindCards would read only in part.
+// That walk skips unreadable entries, which here would turn a hidden card into
+// a false "unknown card" or hide a second card with the same id.
+func requireReadableBoard(root string) error {
+	board := filepath.Join(root, tasksDirName())
+	info, err := os.Stat(board)
+	if err != nil {
+		return fmt.Errorf("open tasks tree: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("open tasks tree: %s is not a directory", board)
+	}
+	err = filepath.WalkDir(board, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			if entry.Name() == ".ce" || entry.Name() == "evidence" {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if filepath.Ext(entry.Name()) != ".md" {
+			return nil
+		}
+		_, err = os.ReadFile(path)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("read tasks tree: %w", err)
+	}
+	return nil
 }
 
 func (c *batchChecker) fail(code, subject, format string, args ...any) {
@@ -191,7 +221,7 @@ func (c *batchChecker) checkUnits(p *BatchProposal) {
 				switch {
 				case cardClosed(card):
 					c.fail("card-closed", id, "already closed; it cannot be scheduled (%s)", card.RepoRel())
-				case card.Status == StatusBlocked:
+				case card.Status == StatusBlocked || card.isBlockedIssue():
 					c.fail("card-blocked", id, "the board blocks this card (%s)", card.RepoRel())
 				}
 			}

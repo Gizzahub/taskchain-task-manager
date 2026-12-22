@@ -34,6 +34,8 @@ func batchBoard(t *testing.T) string {
 		"tasks/todo/012-m.md", batchCard("TASK-12", "depends-on: [TASK-011]\n", "Needs a twin."),
 		"tasks/done/009-i.md", batchCard("TASK-9", "", "Finished."),
 		"tasks/issue/010-j.md", batchCard("ISSUE-10", "resolution: fixed\n", "Resolved."),
+		"tasks/issue/013-n.md", batchCard("ISSUE-13", "disposition: blocked\n", "Held."),
+		"tasks/todo/014-o.md", "---\nid: TASK-14\ntitle: No criteria\n---\n\n## Summary\n\nNothing to grade.\n",
 	)
 	return root
 }
@@ -116,6 +118,7 @@ func TestBatchCheckViolations(t *testing.T) {
 		}, nil},
 		{"finished card", pairProposal, func(p *BatchProposal) { units(p, "TASK-9") }, []string{"card-closed"}},
 		{"blocked card", pairProposal, func(p *BatchProposal) { units(p, "TASK-8") }, []string{"card-blocked"}},
+		{"blocked issue", pairProposal, func(p *BatchProposal) { units(p, "ISSUE-13") }, []string{"card-blocked"}},
 		{"wrong unit order", pairProposal, func(p *BatchProposal) { units(p, "TASK-2", "TASK-1") }, []string{"dependency-order"}},
 		{"wrong order inside a unit", pairProposal, func(p *BatchProposal) { p.Units[0].Cards = []string{"TASK-2", "TASK-1"} }, []string{"dependency-order"}},
 		{"prerequisite not scheduled", pairProposal, func(p *BatchProposal) { units(p, "TASK-2") }, []string{"dependency-unscheduled"}},
@@ -169,6 +172,25 @@ func TestBatchCheckViolations(t *testing.T) {
 			p.Residual[0].Criteria[1] = ResidualCriterion{2, ResidualLinked, "TASK-1"}
 			p.NewCards = nil
 		}, []string{"criterion-target"}},
+		{"linked to missing card", residualProposal, func(p *BatchProposal) {
+			p.Residual[0].Criteria[1] = ResidualCriterion{2, ResidualLinked, "TASK-404"}
+			p.NewCards = nil
+		}, []string{"card-unknown"}},
+		{"satisfied with a target", residualProposal, func(p *BatchProposal) { p.Residual[0].Criteria[0].To = "TASK-2" }, []string{"criterion-target"}},
+		{"source listed twice", residualProposal, func(p *BatchProposal) { p.Residual = append(p.Residual, p.Residual[0]) }, []string{"card-duplicate"}},
+		{"source not on the board", residualProposal, func(p *BatchProposal) { p.Residual[0].ID = "TASK-404" }, []string{"card-unknown"}},
+		{"source without criteria", residualProposal, func(p *BatchProposal) {
+			p.Residual[0].ID, p.Residual[0].Criteria, p.NewCards = "TASK-14", nil, nil
+		}, []string{"criteria-none"}},
+		{"new card without label", residualProposal, func(p *BatchProposal) { p.NewCards = append(p.NewCards, ResidualNewCard{}) }, []string{"label-missing", "new-card-empty"}},
+		{"two sources with shared grounds", residualProposal, func(p *BatchProposal) {
+			second := p.Residual[0]
+			second.ID = "TASK-2"
+			p.Residual = append(p.Residual, second)
+			p.NewCards[0].Acceptance = "The receipt reopens."
+			p.NewCards[0].Evidence = []BatchEvidence{{"TASK-1", "second result"}, {"TASK-2", "second result"}}
+		}, nil},
+		{"new card label repeated", residualProposal, func(p *BatchProposal) { p.NewCards = append(p.NewCards, p.NewCards[0]) }, []string{"label-duplicate"}},
 		{"two sources need shared grounds", residualProposal, func(p *BatchProposal) {
 			second := p.Residual[0]
 			second.ID, second.Repository = "TASK-2", "server"
@@ -261,6 +283,33 @@ func TestBatchCheckLeavesBoardUnchanged(t *testing.T) {
 	}
 	if _, err := CheckBatchProposal(t.TempDir(), pairProposal()); err == nil {
 		t.Fatal("a missing board must be an error, not a report")
+	}
+}
+
+func TestBatchCheckRefusesPartlyUnreadableBoard(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores file permissions")
+	}
+	for _, rel := range []string{"tasks", "tasks/todo", "tasks/todo/014-o.md"} {
+		t.Run(rel, func(t *testing.T) {
+			root := batchBoard(t)
+			path := filepath.Join(root, filepath.FromSlash(rel))
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Chmod(path, info.Mode().Perm()); err != nil {
+					t.Error(err)
+				}
+			})
+			if report, err := CheckBatchProposal(root, pairProposal()); err == nil {
+				t.Fatalf("unreadable board gave a report: %+v", report)
+			}
+		})
 	}
 }
 
