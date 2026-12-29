@@ -201,3 +201,11 @@ func TestCompactConversionFromCommittedLayout(t *testing.T) {
 	}
 	assertConversion(t, root, old, next)
 }
+
+func TestCompactFlagExitCodes(t *testing.T) {
+	for arg, want := range map[string]int{"-h": 0, "--help": 0, "--invalid": 2, "-dir": 2, "-apply=maybe": 2, "-apply=false": 1} {
+		if got := exitCode([]string{arg}); got != want {
+			t.Errorf("%s: got %d, want %d", arg, got, want)
+		}
+	}
+}

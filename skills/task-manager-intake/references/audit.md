@@ -4,14 +4,14 @@ Use only the repository, board, revision, schema and rules declared by the
 host. Ask for missing inputs before classifying discrepancies. For a remote
 tracker, return its declared route to the caller. Keep the audit read-only.
 
-1. Record the source revision and board selector. Inspect a stable snapshot
-   or coordinate a pause in writes. If the board changes, qualify the results
-   and repeat only the affected observations.
-2. For a repository board, use `taskchain-task-manager task list --json`
-   and `taskchain-task-manager task lint --json` from the declared root.
-   For a file board supplied by path, use `taskchain-task-manager list --dir
-   BOARD --json`. Keep each command's scope and diagnostics. An unavailable
-   view leaves an evidence gap. A clean lint result covers filing rules.
+1. Record the source revision and board selector. Inspect an existing stable
+   snapshot. If the board changes, qualify the results. Never stop writers,
+   recover a lock or initialize runtime state as part of a report.
+2. For a no-write audit, inspect the declared files directly or use
+   `workspace-context` with the supplied manifest and explicit card IDs.
+   Report gaps in coverage and consistency. Do not use a coordinated query,
+   `list --dir` or `task maintenance plan` here. Even a preview may create a
+   directory or take, release or recover a lock.
 3. Compare identities, zones, required fields, dependencies and linked
    evidence against the declared rules. Check the active owner and unfinished
    operations before proposing any repair. Separate a stale view from a
@@ -25,6 +25,5 @@ For mechanical maintenance, propose a bounded change with exact source
 identity, policy version, affected files, before and after values and
 required checks. Preserve IDs, meaning, ownership and evidence. Give the
 controller the proposed change and its recovery conditions. Only the writer
-can authorize and apply a maintenance plan. If it supplies an existing plan,
-`taskchain-task-manager task maintenance plan PLAN --json` previews it.
+can authorize and apply a maintenance plan in a separate operation.
 Never use a repair to advance a card or to clear a live claim.

@@ -403,6 +403,8 @@ func install(root string, old, next bundle, apply, convert bool, moveDir func(st
 	return nil
 }
 
+type flagError struct{ error }
+
 func run(args []string) error {
 	flags := flag.NewFlagSet("skill-bundle", flag.ContinueOnError)
 	fromLayout := flags.String("from-layout", "", "explicit previous layout for a layout change")
@@ -412,7 +414,7 @@ func run(args []string) error {
 	to := flags.String("to", "HEAD", "trusted target Git revision")
 	apply := flags.Bool("apply", false, "apply the displayed changes; default is read-only")
 	if err := flags.Parse(args); err != nil {
-		return err
+		return flagError{err}
 	}
 	if *root == "" || flags.NArg() != 0 {
 		return errors.New("provide -dir and explicit flags only")
@@ -450,9 +452,22 @@ func run(args []string) error {
 	return install(abs, old, next, *apply, convert, os.Rename)
 }
 
-func main() {
-	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+func exitCode(args []string) int {
+	err := run(args)
+	if parse, ok := err.(flagError); ok {
+		// Parse has already printed usage or the syntax diagnostic.
+		if parse.error == flag.ErrHelp {
+			return 0
+		}
+		return 2
 	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func main() {
+	os.Exit(exitCode(os.Args[1:]))
 }
