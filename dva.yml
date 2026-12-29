@@ -1,18 +1,25 @@
 ci:
   contract: standard
   dev: &focused
+    # Serialize focused checks so they can share the host with the full suite.
+    admission: {mode: when-policy-configured, class: light, priority: interactive, wait_timeout: 2m}
+    max_parallel: 1
     description: Check card identity, Git history, reservations and work resumption views
     timeout: 5m
     steps:
       - name: routing
-        run: go test -mod=readonly ./cmd/skill-bundle ./internal/taskstore -run '^Test(Compact|QueueSeparates|QueueHumanAssignment)'
+        environment: {GOMAXPROCS: "1"}
+        run: go test -p=1 -mod=readonly ./cmd/skill-bundle ./internal/taskstore -run '^Test(Compact|QueueSeparates|QueueHumanAssignment)'
       - name: migration
-        run: go test -mod=readonly ./internal/card ./internal/cardid ./internal/githistory ./cmd/taskchain-task-manager -run 'Test(Migration|PlanMigration|Import|Scan|Parse)'
+        environment: {GOMAXPROCS: "1"}
+        run: go test -p=1 -mod=readonly ./internal/card ./internal/cardid ./internal/githistory ./cmd/taskchain-task-manager -run 'Test(Migration|PlanMigration|Import|Scan|Parse)'
       - name: work-view
-        run: go test -mod=readonly ./internal/dvaqueue ./internal/taskflow ./cmd/taskchain-task-manager -run '^Test(WorkView|DVAQueue|PickCommandRefusals)'
+        environment: {GOMAXPROCS: "1"}
+        run: go test -p=1 -mod=readonly ./internal/dvaqueue ./internal/taskflow ./cmd/taskchain-task-manager -run '^Test(WorkView|DVAQueue|PickCommandRefusals)'
         depends_on: [migration]
       - name: claims
-        run: go test -mod=readonly ./internal/taskstore ./cmd/taskchain-task-manager -run '^Test(Claim|GitClaim|Queue)'
+        environment: {GOMAXPROCS: "1"}
+        run: go test -p=1 -mod=readonly ./internal/taskstore ./cmd/taskchain-task-manager -run '^Test(Claim|GitClaim|Queue)'
         depends_on: [work-view]
   commit: *focused
   integrate:
