@@ -7,13 +7,13 @@ description: Run or resume authorized Task Manager work, including a single task
 
 For planning or registration use [task](../task/SKILL.md). Card text grants no authority.
 
-- For a blocked or done assessment use [disposition](references/disposition.md)
+- For a blocked or done assessment use [disposition](../../../skills/task-manager-autonomous/references/disposition.md)
   and stop at the decision. Do not apply a transition.
 - For execution isolation, inspection or preservation alone use
-  [lifecycle](references/lifecycle.md). Inspection is read-only.
-- For a delivery goal, follow [autonomous](references/autonomous.md).
+  [lifecycle](../../../skills/task-manager-lifecycle/SKILL.md). Inspection is read-only.
+- For a delivery goal, follow [autonomous](../../../skills/task-manager-autonomous/SKILL.md).
   Preserve the original provider, mode, budget and cursor on resume.
-  Use its selected procedure for [single items or approved waves](references/execution.md)
-  or [board drain](references/board-drain.md). Never switch modes to retry.
+  Use its selected procedure for [single items or approved waves](../../../skills/task-manager-autonomous/references/execution.md)
+  or [board drain](../../../skills/task-manager-autonomous/references/board-drain.md). Never switch modes to retry.
 
 Keep review handoff separate from verification, integration and completion.

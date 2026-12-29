@@ -97,6 +97,23 @@ func compact(legacy, profile bundle) (bundle, error) {
 	if targets["task-manager-intake/references/classification.md"] == "" {
 		return nil, fmt.Errorf("missing intake classification reference")
 	}
+	// Entry points link to the real source files so both the checkout and
+	// installed profile are navigable.
+	profileTargets := map[string]string{}
+	for src, dest := range targets {
+		profileTargets["skills/"+src] = dest
+	}
+	for name := range out {
+		profileTargets["skill-profiles/compact/"+name+"/SKILL.md"] = name + "/SKILL.md"
+	}
+	for name, files := range out {
+		target := name + "/SKILL.md"
+		entry, err := relocateLinks(files["SKILL.md"], "skill-profiles/compact/"+target, target, profileTargets)
+		if err != nil {
+			return nil, err
+		}
+		files["SKILL.md"] = entry
+	}
 	for src, target := range targets {
 		name, rel, _ := strings.Cut(src, "/")
 		owner, dest, _ := strings.Cut(target, "/")

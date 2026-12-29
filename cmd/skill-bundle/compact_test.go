@@ -21,8 +21,8 @@ func compactFixture() (bundle, bundle) {
 	legacy["task-manager-autonomous"]["references/execution.md"] = "[plan](../../task-manager-planning/SKILL.md#group)\n"
 	legacy["task-manager-planning"]["SKILL.md"] += "[discovery](../task-manager-discovery/SKILL.md) [local](#group) [web](https://example.org)\n"
 	profile := bundle{
-		"task":         {"SKILL.md": "---\nname: task\n---\n[plan](references/planning.md)"},
-		"task-execute": {"SKILL.md": "---\nname: task-execute\n---\n[run](references/autonomous.md)"},
+		"task":         {"SKILL.md": "---\nname: task\n---\n[plan](../../../skills/task-manager-planning/SKILL.md)"},
+		"task-execute": {"SKILL.md": "---\nname: task-execute\n---\n[run](../../../skills/task-manager-autonomous/SKILL.md)"},
 	}
 	return legacy, profile
 }
