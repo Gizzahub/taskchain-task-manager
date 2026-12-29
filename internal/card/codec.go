@@ -69,7 +69,10 @@ func Parse(raw []byte) (*Document, error) {
 		return nil, err
 	}
 	d := &Document{raw: append([]byte(nil), raw...)}
-	d.needsHuman = needsHuman
+	// A legacy human assignment can restrict implementation dispatch, never
+	// authorize an external or decision route without explicit needs-human.
+	agent, _ := metadata["agent"].(string)
+	d.needsHuman = needsHuman || (executionMode == "implementation" && strings.EqualFold(strings.TrimSpace(agent), "human"))
 	d.executionMode = executionMode
 	d.allowedPaths = allowedPaths
 	d.hasAllowedPaths = hasAllowedPaths

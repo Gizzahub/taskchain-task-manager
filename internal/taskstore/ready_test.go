@@ -238,3 +238,21 @@ func TestQueueFailsClosedForMalformedNeedsHuman(t *testing.T) {
 		t.Fatalf("Ready() error = %v, want same malformed-card failure", err)
 	}
 }
+
+func TestQueueHumanAssignment(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "tasks")
+	if err := Init(root); err != nil {
+		t.Fatal(err)
+	}
+	for _, fields := range []string{"agent: human", "agent: ' Human '\nneeds-human: false", "<<: {agent: human}", "agent: bot\nneeds-human: true"} {
+		raw := "---\nid: TASK-1\ntitle: Operator\n" + fields + "\nallowed-paths: [docs/example.md]\n---\n"
+		if err := os.WriteFile(filepath.Join(root, "todo", "operator.md"), []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		q, err := Queue(root)
+		if err != nil || len(q.Runnable) != 1 || !q.Runnable[0].NeedsHuman || len(q.AgentRunnable) != 0 {
+			t.Fatalf("fields %q: queue = %+v, err = %v", fields, q, err)
+		}
+	}
+}

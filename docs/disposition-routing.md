@@ -13,7 +13,12 @@
 | `decision` | `true` | 선언하지 않음 | 사람이 선택해야 하는 결정을 전달 |
 
 `execution-mode`를 생략하면 `implementation`입니다. `needs-human: true`만으로
-카드를 `external`이나 `decision`으로 추정하지 않습니다. 다음은 저장소 밖의
+카드를 `external`이나 `decision`으로 추정하지 않습니다. 기존 보드에서 구현 카드에 `agent: human`을 지정하면
+`needs-human`이 없거나 false여도 사람 전용으로 취급합니다. 다른 담당자를
+지정해도 `needs-human: true`를 해제하지 않습니다. 외부 조치와 결정에는 여전히
+명시적인 `needs-human: true`가 필요합니다. 이 분류는 카드 원문을 바꾸지 않습니다.
+
+다음은 저장소 밖의
 조치가 필요한 카드의 frontmatter 예입니다.
 
 ```yaml
