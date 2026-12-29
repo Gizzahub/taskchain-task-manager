@@ -1,6 +1,7 @@
 package taskstore
 
 import (
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -31,6 +32,8 @@ func validateNativeDecisionRoute(entry Entry) error {
 	return nil
 }
 
+var errMissingScope = errors.New("implementation requires allowed-paths")
+
 // queueEntry validates the execution route only for cards that Queue admits.
 // Ready and claim continue to use their existing eligibility rules.
 func queueEntry(entry Entry) (QueueEntry, error) {
@@ -46,7 +49,7 @@ func queueEntry(entry Entry) (QueueEntry, error) {
 	switch item.ExecutionMode {
 	case outputvocab.QueueImplementation:
 		if len(item.AllowedPaths) == 0 {
-			return QueueEntry{}, fmt.Errorf("queue card %s: implementation requires allowed-paths", entry.Path)
+			return QueueEntry{}, errMissingScope
 		}
 		for _, allowed := range item.AllowedPaths {
 			if err := validateAllowedPath(allowed); err != nil {

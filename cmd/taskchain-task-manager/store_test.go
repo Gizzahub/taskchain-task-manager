@@ -192,6 +192,65 @@ func TestReadyRejectsMalformedDependencyInsteadOfSelectingCard(t *testing.T) {
 	}
 }
 
+func TestQueueCLIIsolatesMissingScope(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "tasks")
+	if err := taskstore.Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, fields string) {
+		t.Helper()
+		file := filepath.Join(dir, path)
+		if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte("---\n"+fields+"\n---\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	query := func() taskstore.QueueProjection {
+		t.Helper()
+		var out, diag bytes.Buffer
+		if code := run([]string{"queue", "--dir", dir, "--json"}, &out, &diag); code != 0 || diag.Len() != 0 {
+			t.Fatalf("code=%d stderr=%s", code, diag.String())
+		}
+		var q taskstore.QueueProjection
+		if err := json.Unmarshal(out.Bytes(), &q); err != nil {
+			t.Fatal(err)
+		}
+		return q
+	}
+	write("todo/a.md", "id: TASK-1")
+	write("issue/b.md", "id: ISSUE-2\npriority: P0\nstatus: open\nneeds-human: true\nallowed-paths: []")
+	assertScope := func(q taskstore.QueueProjection) {
+		t.Helper()
+		if len(q.NeedsScope) != 2 ||
+			q.NeedsScope[0] != (taskstore.ScopeRequest{ID: "ISSUE-2", Path: "issue/b.md"}) ||
+			q.NeedsScope[1] != (taskstore.ScopeRequest{ID: "TASK-1", Path: "todo/a.md"}) {
+			t.Fatalf("scope requests = %+v", q.NeedsScope)
+		}
+	}
+	q := query()
+	assertScope(q)
+	if q.Runnable == nil || q.AgentRunnable == nil || len(q.Runnable)+len(q.AgentRunnable) != 0 ||
+		q.RunnableCount != 0 || q.AgentRunnableCount != 0 {
+		t.Fatalf("unscoped work escaped: %+v", q)
+	}
+	write("todo/c.md", "id: TASK-3\nallowed-paths: [src/work.go]")
+	write("todo/d.md", "id: TASK-4\nexecution-mode: external\nneeds-human: true")
+	write("todo/e.md", "id: TASK-5\ndepends-on: [TASK-1]")
+	q = query()
+	assertScope(q)
+	if q.RunnableCount != 2 || len(q.Runnable) != 2 || q.AgentRunnableCount != 1 ||
+		len(q.AgentRunnable) != 1 || q.AgentRunnable[0].Card.ID != "TASK-3" || q.Runnable[1].Card.ID != "TASK-4" {
+		t.Fatalf("mixed queue = %+v", q)
+	}
+	write("todo/f.md", "id: TASK-6\nallowed-paths: [../unsafe]")
+	var out, diag bytes.Buffer
+	if code := run([]string{"queue", "--dir", dir, "--json"}, &out, &diag); code != 1 || out.Len() != 0 || diag.Len() == 0 {
+		t.Fatalf("unsafe path: code=%d out=%s err=%s", code, out.String(), diag.String())
+	}
+}
+
 func TestQueueCLISeparatesHumanWorkAndFailsClosed(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "tasks")
 	var out, diagnostics bytes.Buffer
@@ -220,7 +279,7 @@ func TestQueueCLISeparatesHumanWorkAndFailsClosed(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &queue); err != nil {
 		t.Fatal(err)
 	}
-	if queue.RunnableCount != 2 || queue.AgentRunnableCount != 1 ||
+	if bytes.Contains(out.Bytes(), []byte(`"needsScope"`)) || queue.RunnableCount != 2 || queue.AgentRunnableCount != 1 ||
 		len(queue.Runnable) != 2 || len(queue.AgentRunnable) != 1 ||
 		!queue.Runnable[0].NeedsHuman || queue.Runnable[0].ExecutionMode != "external" ||
 		queue.AgentRunnable[0].Card.ID != "TASK-2" || queue.AgentRunnable[0].ExecutionMode != "implementation" {

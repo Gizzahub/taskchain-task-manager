@@ -15,6 +15,12 @@ authorized work. Absence does not prove completion. Check required inputs
 and verification evidence independently. Respect live blockers and claim
 refusals, and refresh the verdict after board changes.
 
+For a file-board queue, skip items in `needsScope` without spending an
+attempt. Their paths identify card files and grant no write access. Report
+the missing scope and continue with independently authorized items from
+`agentRunnable`. Never infer a scope from prose or claim a skipped item.
+An empty agent list with outstanding scope requests is not completion.
+
 ## One unfinished item at a time
 
 1. Before selection require the host's readiness verdict. If unavailable,

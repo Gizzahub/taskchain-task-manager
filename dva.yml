@@ -10,7 +10,7 @@ ci:
         run: go test -mod=readonly ./internal/dvaqueue ./internal/taskflow ./cmd/taskchain-task-manager -run '^Test(WorkView|DVAQueue|PickCommandRefusals)'
         depends_on: [migration]
       - name: claims
-        run: go test -mod=readonly ./internal/taskstore ./cmd/taskchain-task-manager -run '^Test(Claim|GitClaim)'
+        run: go test -mod=readonly ./internal/taskstore ./cmd/taskchain-task-manager -run '^Test(Claim|GitClaim|Queue)'
         depends_on: [work-view]
   commit: *focused
   integrate:

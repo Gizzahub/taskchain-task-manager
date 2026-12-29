@@ -39,13 +39,20 @@ type QueueEntry struct {
 	AllowedPaths  []string                       `json:"allowedPaths"`
 }
 
+// ScopeRequest identifies a candidate without granting an execution route.
+type ScopeRequest struct {
+	ID   string `json:"id"`
+	Path string `json:"path"`
+}
+
 // QueueProjection separates all structurally runnable cards from the subset
 // that an agent may execute. Human-only cards remain in Runnable.
 type QueueProjection struct {
-	Runnable           []QueueEntry `json:"runnable"`
-	RunnableCount      int          `json:"runnableCount"`
-	AgentRunnable      []QueueEntry `json:"agentRunnable"`
-	AgentRunnableCount int          `json:"agentRunnableCount"`
+	Runnable           []QueueEntry   `json:"runnable"`
+	RunnableCount      int            `json:"runnableCount"`
+	AgentRunnable      []QueueEntry   `json:"agentRunnable"`
+	AgentRunnableCount int            `json:"agentRunnableCount"`
+	NeedsScope         []ScopeRequest `json:"needsScope,omitempty"`
 }
 
 type CreateRequest struct {
@@ -482,6 +489,10 @@ func Queue(dir string) (projection QueueProjection, err error) {
 	projection.AgentRunnable = make([]QueueEntry, 0, len(candidates))
 	for _, entry := range candidates {
 		item, err := queueEntry(entry)
+		if errors.Is(err, errMissingScope) {
+			projection.NeedsScope = append(projection.NeedsScope, ScopeRequest{ID: entry.Card.ID, Path: entry.Path})
+			continue
+		}
 		if err != nil {
 			return QueueProjection{}, err
 		}

@@ -169,7 +169,7 @@ func TestQueueRejectsInvalidRouteWithoutPartialProjection(t *testing.T) {
 		name string
 		raw  string
 	}{
-		{"unscoped implementation", "---\nid: TASK-1\ntitle: Unscoped\n---\n"},
+		{"external with empty paths", "---\nid: TASK-1\ntitle: External\nexecution-mode: external\nneeds-human: true\nallowed-paths: []\n---\n"},
 		{"tasks subtree", "---\nid: TASK-1\ntitle: Board write\nallowed-paths: [tasks/todo/TASK-1.md]\n---\n"},
 		{"absolute path", "---\nid: TASK-1\ntitle: Absolute\nallowed-paths: [/etc/passwd]\n---\n"},
 		{"windows volume", "---\nid: TASK-1\ntitle: Windows volume\nallowed-paths: ['C:/Windows']\n---\n"},

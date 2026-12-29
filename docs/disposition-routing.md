@@ -8,6 +8,7 @@
 | `execution-mode` | `needs-human` | `allowed-paths` | 큐에서의 의미 |
 |---|---|---|---|
 | `implementation` | `false` 또는 `true` | 비어 있지 않은 정확한 상대 경로 목록 | 범위가 선언된 구현. `true`이면 사람 전용 |
+| `implementation` | `false` 또는 `true` | 생략 또는 빈 목록 | 실행 범위 확인이 필요한 카드. `needsScope`에만 표시 |
 | `external` | `true` | 선언하지 않음 | 저장소 밖의 후속 조치를 사람에게 전달 |
 | `decision` | `true` | 선언하지 않음 | 사람이 선택해야 하는 결정을 전달 |
 
@@ -24,7 +25,12 @@ needs-human: true
 ---
 ```
 
-구현 카드는 `allowed-paths`에 정확한 저장소 상대 경로를 하나 이상 선언합니다.
+실행할 구현 카드는 `allowed-paths`에 정확한 저장소 상대 경로를 하나 이상 선언합니다.
+경로가 없는 구현 후보는 `needsScope`에 `id`와 `path`만 경로순으로 표시합니다.
+여기서 `path`는 카드의 위치입니다. 수정 권한을 부여하지 않습니다.
+이 후보들은 두 실행 목록과 건수에서 모두 빠지며, 다른 후보의 처리는 계속됩니다.
+범위 확인 대상이 없으면 `needsScope` 필드를 생략합니다. 실행 목록이 비었더라도
+범위 확인 대상이 남아 있다면 전체 완료로 판단하지 않습니다.
 `tasks/` 보드 내부, 절대 경로, 부모 탐색, glob은 구현 범위로 허용하지 않습니다.
 플랫폼에 따라 의미가 달라지는 Windows 드라이브 표기(`C:/...`)와 역슬래시,
 공백·제어 문자도 거부합니다.
@@ -32,7 +38,8 @@ needs-human: true
 검증하지 않습니다.
 `external`·`decision` 카드에 가짜 경로를 선언하거나 빈 목록을 넣는 것도
 거부합니다. `execution-mode`·`allowed-paths`의 잘못된 형식은 공통 카드 파서가
-거부하고, 실행 경로와 범위의 잘못된 조합은 `queue`가 전체 결과를 거부합니다.
+거부합니다. 허용되지 않는 경로나 외부·결정 카드의 잘못된 선언은 여전히
+`queue`가 전체 결과를 거부합니다.
 
 `queue --dir BOARD --json`의 각 `runnable` 항목에는 기존 `needsHuman`과 함께
 `executionMode`, `allowedPaths`가 출력됩니다. `allowedPaths`는 선언이 없는
