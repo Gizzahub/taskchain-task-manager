@@ -450,10 +450,16 @@ func Queue(dir string) (projection QueueProjection, err error) {
 	if err != nil {
 		return QueueProjection{}, err
 	}
-	runnable, err := readyForBoard(r, all, ledger, policy)
+	// Use one scheduling view for tasks, P0 issues and proposed decisions.
+	all, err = schedulingEntries(r, all)
 	if err != nil {
 		return QueueProjection{}, err
 	}
+	completion, err := completionForBoard(r, all, policy)
+	if err != nil {
+		return QueueProjection{}, err
+	}
+	runnable := readyWithCompletion(all, ledger, policy, completion)
 	candidates := append([]Entry(nil), runnable...)
 	for _, entry := range all {
 		// Issue cards are disposition observations, not workflow tasks. Their

@@ -48,6 +48,31 @@ func TestClaimAfterPrerequisiteRemoval(t *testing.T) {
 	}
 }
 
+func TestClaimQueueMissingIssueDependency(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join(t.TempDir(), "tasks")
+	if err := Init(root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "issue"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	raw := "---\nid: ISSUE-3\ntitle: Urgent\nstatus: open\npriority: P0\nallowed-paths: [src/app.go]\ndepends-on: [TASK-404]\n---\n"
+	if err := os.WriteFile(filepath.Join(root, "issue/p0.md"), []byte(raw), 0644); err != nil {
+		t.Fatal(err)
+	}
+	q, err := Queue(root)
+	if err != nil || len(q.AgentRunnable) != 1 || len(q.Runnable) != 1 {
+		t.Fatalf("queue=%+v err=%v", q, err)
+	}
+	for _, item := range []QueueEntry{q.AgentRunnable[0], q.Runnable[0]} {
+		if item.Card.ID != "ISSUE-3" || len(item.Card.DependsOn) != 0 ||
+			!reflect.DeepEqual(item.NonBlockingMissingDependencies, []string{"TASK-404"}) {
+			t.Fatalf("issue retained a stale blocker: %+v", item)
+		}
+	}
+}
+
 func TestClaimMissingDependencyBoundaries(t *testing.T) {
 	t.Parallel()
 	root := claimBoard(t)
