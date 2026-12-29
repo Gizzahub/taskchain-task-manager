@@ -1,6 +1,7 @@
 # Recovery and finalization
 
-Apply one host-requested operation to one exact card. Recheck its identity,
+Select the requested operation and its exact scope. Use a single card unless
+the host explicitly requests the separate board-wide operation below. Recheck its identity,
 current state, owner, revision, authorized action and evidence before any
 transition. Use only the declared host mechanism. A report-only request
 never writes. If state changed or the operation result is uncertain,
@@ -62,6 +63,29 @@ to decide eligibility. Never substitute another archive or deletion path.
 - **finalized**: report only after the authorized host recording is confirmed
   and required follow-up routing is accounted for. Cite the resulting record,
   evidence, disposition and next action. A dry run cannot confirm a write.
+
+## Board-wide finalization
+
+Use only for a separate, explicit request covering the board's live done
+cards. Preserve the host's declared finalization provider. Keep single-card
+assessments, queue execution and board drains separate from this operation.
+For a Task Manager writer, preview with
+`taskchain-task-manager task done-finalize-all --dry-run --json`. The
+command without `--dry-run` removes eligible groups. A preview never
+authorizes removal.
+
+1. Match the local source revision and live inventory to the host request.
+   Check each candidate against the done-card criteria above. Preserve skip
+   reasons and affected references. Treat an empty candidate list as a
+   result for this snapshot only.
+2. Return the eligible and skipped groups for review. Require separate
+   authorization for the exact bulk write. Recheck the source and full set
+   before the writer acts. Stop on drift, uncertain evidence or a changed
+   provider. Never substitute repeated single-card commands.
+3. Compare the writer's applied and skipped groups with the board and delivery
+   evidence. On error or interruption, reconcile each group before any retry.
+   Report confirmed removals, preserved cards, failed checks and unresolved
+   outcomes separately. Absence alone does not prove finalization.
 
 ## Synthetic decisions
 

@@ -75,6 +75,7 @@ An empty agent list with outstanding scope requests is not completion.
 
 ## Independent review
 
+Use the [review procedure](review.md) for the handoff.
 Task and wave checks do not substitute for independent review. Where required,
 hand off once per integration unit per review attempt, retaining individual
 task verdicts. The executor cannot self-approve, waive review or finalize

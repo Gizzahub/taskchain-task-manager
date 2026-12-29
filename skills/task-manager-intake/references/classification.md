@@ -20,6 +20,14 @@ screen is bounded work. For mixed requests, keep the actionable part and
 link independent follow-up to its owner. A record does not schedule an
 observation or authorize an exercise. A finding may lead to a separate repair.
 
+For an observation, record the signal, baseline, owner, observation window,
+threshold and end condition. For a drill, keep the scenario, safety limits,
+runbook, operator and actual exercise result together. For a manual check,
+name the observable result and the person who can confirm it. Link a verified
+defect to its own repair. Keep the recurring procedure and each observation
+with their declared owner. A pending CI job stays with the current candidate
+and job ID. A request for a password change stays with the person.
+
 For a board exposing the Task Manager queue, select implementations only
 from `agentRunnable`. The full `runnable` list includes human work.
 Honor narrower host rules, claims, holds and required waits. A missing or

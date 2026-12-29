@@ -214,11 +214,68 @@ func plan(root string, old, next bundle) ([]string, error) {
 	return changes, nil
 }
 
+// A layout change retires only an exact, complete installation. Require every
+// new name to be absent and reject extra product names, including case aliases.
+func checkConversion(root string, source, destination bundle) error {
+	for _, name := range slices.Sorted(maps.Keys(source)) {
+		expected := source[name]
+		if expected == nil || destination[name] != nil {
+			return fmt.Errorf("invalid layout change for %s", name)
+		}
+		if err := check(filepath.Join(root, name), expected); err != nil {
+			return err
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(destination)) {
+		if err := check(filepath.Join(root, name), nil); err != nil {
+			return err
+		}
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := strings.ToLower(entry.Name())
+		if (name == "task" || name == "task-execute" || strings.HasPrefix(name, "task-manager-")) && source[entry.Name()] == nil {
+			return fmt.Errorf("unexpected skill during layout change: %s", entry.Name())
+		}
+	}
+	return nil
+}
+
+func conversionPlan(root string, old, next bundle) ([]string, error) {
+	if len(old) == 0 || len(next) == 0 {
+		return nil, errors.New("layout change requires both installations")
+	}
+	if err := checkConversion(root, old, next); err != nil {
+		return nil, err
+	}
+	var changes []string
+	for _, name := range slices.Sorted(maps.Keys(old)) {
+		changes = append(changes, name)
+		for _, file := range slices.Sorted(maps.Keys(old[name])) {
+			fmt.Println("retire", name+"/"+file)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(next)) {
+		changes = append(changes, name)
+		for _, file := range slices.Sorted(maps.Keys(next[name])) {
+			fmt.Println("write", name+"/"+file)
+		}
+	}
+	return changes, nil
+}
+
 func deploy(root string, old, next bundle, apply bool) error {
 	return deployWithRename(root, old, next, apply, os.Rename)
 }
 
-func deployWithRename(root string, old, next bundle, apply bool, moveDir func(string, string) error) (err error) {
+func deployWithRename(root string, old, next bundle, apply bool, moveDir func(string, string) error) error {
+	return install(root, old, next, apply, false, moveDir)
+}
+
+func install(root string, old, next bundle, apply, convert bool, moveDir func(string, string) error) (err error) {
 	info, err := os.Lstat(root)
 	if err != nil {
 		return err
@@ -226,7 +283,11 @@ func deployWithRename(root string, old, next bundle, apply bool, moveDir func(st
 	if !info.IsDir() {
 		return errors.New("destination must be an existing directory, not a link")
 	}
-	changes, err := plan(root, old, next)
+	makePlan := plan
+	if convert {
+		makePlan = conversionPlan
+	}
+	changes, err := makePlan(root, old, next)
 	if err != nil {
 		return err
 	}
@@ -239,8 +300,25 @@ func deployWithRename(root string, old, next bundle, apply bool, moveDir func(st
 	if err = os.Mkdir(lock, 0700); err != nil {
 		return fmt.Errorf("check for another or interrupted deployment: %w", err)
 	}
-	defer func() { err = errors.Join(err, os.Remove(lock)) }()
-	if err = checkLayout(root, next); err != nil {
+	keepLock := false
+	defer func() {
+		if !keepLock {
+			err = errors.Join(err, os.Remove(lock))
+		}
+	}()
+	lockedRoot, err := os.Lstat(root)
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, lockedRoot) || !lockedRoot.IsDir() {
+		return errors.New("installation directory changed before deployment")
+	}
+	if convert {
+		err = checkConversion(root, old, next)
+	} else {
+		err = checkLayout(root, next)
+	}
+	if err != nil {
 		return err
 	}
 	work, err := os.MkdirTemp(parent, ".task-manager-skills-")
@@ -249,6 +327,9 @@ func deployWithRename(root string, old, next bundle, apply bool, moveDir func(st
 	}
 	fmt.Println("backup and staging:", work)
 	for _, name := range changes {
+		if next[name] == nil {
+			continue
+		}
 		if err = stage(filepath.Join(work, "new", name), next[name]); err != nil {
 			return err
 		}
@@ -266,17 +347,22 @@ func deployWithRename(root string, old, next bundle, apply bool, moveDir func(st
 		if err == nil {
 			return
 		}
+		var recovery error
 		for i := len(moves) - 1; i >= 0; i-- {
 			m := moves[i]
 			if e := check(m.dst, m.expected); e != nil {
-				err = errors.Join(err, e)
+				recovery = errors.Join(recovery, e)
 				continue
 			}
 			if e := check(m.src, nil); e != nil {
-				err = errors.Join(err, e)
+				recovery = errors.Join(recovery, e)
 				continue
 			}
-			err = errors.Join(err, os.Rename(m.dst, m.src))
+			recovery = errors.Join(recovery, os.Rename(m.dst, m.src))
+		}
+		if recovery != nil {
+			keepLock = true
+			err = errors.Join(err, fmt.Errorf("incomplete rollback, retained %s: %w", lock, recovery))
 		}
 	}()
 	rename := func(src, dst string, f files) error {
@@ -299,9 +385,15 @@ func deployWithRename(root string, old, next bundle, apply bool, moveDir func(st
 				return err
 			}
 		}
-		if err = rename(filepath.Join(work, "new", name), live, next[name]); err != nil {
+		if next[name] != nil {
+			err = rename(filepath.Join(work, "new", name), live, next[name])
+		}
+		if err != nil {
 			return err
 		}
+	}
+	if convert {
+		return checkConversion(root, next, old)
 	}
 	for name, f := range next {
 		if err = check(filepath.Join(root, name), f); err != nil {
@@ -311,15 +403,28 @@ func deployWithRename(root string, old, next bundle, apply bool, moveDir func(st
 	return nil
 }
 
-func run() error {
-	layout := flag.String("layout", "legacy", "skill layout: legacy or compact")
-	root := flag.String("dir", "", "existing client skills directory")
-	from := flag.String("from", "", "trusted installed Git revision (omit for new installation)")
-	to := flag.String("to", "HEAD", "trusted target Git revision")
-	apply := flag.Bool("apply", false, "apply the displayed changes; default is read-only")
-	flag.Parse()
-	if *root == "" || flag.NArg() != 0 {
+func run(args []string) error {
+	flags := flag.NewFlagSet("skill-bundle", flag.ContinueOnError)
+	fromLayout := flags.String("from-layout", "", "explicit previous layout for a layout change")
+	layout := flags.String("layout", "legacy", "skill layout: legacy or compact")
+	root := flags.String("dir", "", "existing client skills directory")
+	from := flags.String("from", "", "trusted installed Git revision (omit for new installation)")
+	to := flags.String("to", "HEAD", "trusted target Git revision")
+	apply := flags.Bool("apply", false, "apply the displayed changes; default is read-only")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if *root == "" || flags.NArg() != 0 {
 		return errors.New("provide -dir and explicit flags only")
+	}
+	explicit := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+	convert := explicit["from-layout"]
+	if convert && (!explicit["layout"] || *from == "" || *fromLayout == "" || *fromLayout == *layout) {
+		return errors.New("layout change requires -from, -from-layout and a different explicit -layout")
+	}
+	if !convert {
+		*fromLayout = *layout
 	}
 	abs, err := filepath.Abs(*root)
 	if err != nil {
@@ -331,19 +436,22 @@ func run() error {
 	}
 	old := bundle{}
 	if *from != "" {
-		base, b, e := load(*from, *layout)
+		base, b, e := load(*from, *fromLayout)
 		if e != nil {
 			return e
+		}
+		if convert && base != *from {
+			return errors.New("layout change requires the full installed commit ID in -from")
 		}
 		old = b
 		fmt.Println("baseline", base)
 	}
 	fmt.Println("target", rev)
-	return deploy(abs, old, next, *apply)
+	return install(abs, old, next, *apply, convert, os.Rename)
 }
 
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

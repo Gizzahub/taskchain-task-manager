@@ -75,6 +75,20 @@ func TestCompactProductFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for name, procedures := range map[string][]string{
+		"task":         {"audit.md", "classification.md"},
+		"task-execute": {"triage.md", "review.md", "disposition.md"},
+	} {
+		for _, procedure := range procedures {
+			ref := "references/" + procedure
+			if projected[name][ref] == "" || !strings.Contains(projected[name]["SKILL.md"], "]("+ref) {
+				t.Errorf("%s must expose the installed %s", name, ref)
+			}
+		}
+	}
+	if !strings.Contains(projected["task-execute"]["SKILL.md"], "](references/disposition.md#board-wide-finalization)") {
+		t.Error("missing board-wide finalization handoff")
+	}
 	for short, owner := range compactOwners {
 		body := projected[owner]["references/"+short+".md"]
 		if body == "" || strings.HasPrefix(body, "---\n") {
