@@ -17,6 +17,8 @@ const (
 )
 
 var stableFiles = map[string]struct{}{
+	".task-manager-git-client":             {},
+	".task-manager-git-lease":              {},
 	".task-manager-ids.json":               {},
 	".task-manager-claims.json":            {},
 	".task-manager-transitions.json":       {},

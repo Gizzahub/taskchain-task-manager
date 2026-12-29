@@ -146,6 +146,9 @@ func ClaimResume(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 	}
 	defer func() { err = errors.Join(err, session.close()) }()
 	r := session.root
+	if err := req.checkMode(r); err != nil {
+		return ClaimRecord{}, err
+	}
 	if err := rejectPendingTransitions(r); err != nil {
 		return ClaimRecord{}, err
 	}
@@ -160,7 +163,7 @@ func ClaimResume(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 	for _, rec := range j.Records {
 		if rec.Token == req.Token {
 			if rec.ID == req.ID && rec.Owner == req.Owner && rec.Status == outputvocab.ClaimHeld {
-				return rec, nil
+				return req.verifyHeld(r, rec)
 			}
 			return ClaimRecord{}, errors.New("claim token already used")
 		}
@@ -188,15 +191,7 @@ func ClaimResume(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 	if err := admitBoardFiles(r, policy); err != nil {
 		return ClaimRecord{}, err
 	}
-	rec := ClaimRecord{ID: req.ID, Owner: req.Owner, Token: req.Token, Status: outputvocab.ClaimHeld}
-	j.Records = append(j.Records, rec)
-	if err := ensureReleaseCapacity(j); err != nil {
-		return ClaimRecord{}, err
-	}
-	if err := saveClaims(r, j); err != nil {
-		return ClaimRecord{}, err
-	}
-	return rec, nil
+	return req.reserve(r, j)
 }
 
 func validateTransitionRequest(req TransitionRequest) error {

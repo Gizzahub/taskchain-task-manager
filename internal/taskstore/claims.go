@@ -25,9 +25,10 @@ const (
 var claimToken = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 type ClaimRequest struct {
-	ID    string
-	Owner string
-	Token string
+	GitLease string
+	ID       string
+	Owner    string
+	Token    string
 }
 
 type ClaimRecord struct {
@@ -52,6 +53,9 @@ func Claim(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 	}
 	defer func() { err = errors.Join(err, session.close()) }()
 	r := session.root
+	if err := req.checkMode(r); err != nil {
+		return ClaimRecord{}, err
+	}
 	if err := rejectPendingTransitions(r); err != nil {
 		return ClaimRecord{}, err
 	}
@@ -68,7 +72,7 @@ func Claim(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 			continue
 		}
 		if record.ID == req.ID && record.Owner == req.Owner && record.Status == outputvocab.ClaimHeld {
-			return record, nil
+			return req.verifyHeld(r, record)
 		}
 		return ClaimRecord{}, fmt.Errorf("claim token already used")
 	}
@@ -98,15 +102,7 @@ func Claim(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 	if err := admitBoardFiles(r, policy); err != nil {
 		return ClaimRecord{}, err
 	}
-	record = ClaimRecord{ID: req.ID, Owner: req.Owner, Token: req.Token, Status: outputvocab.ClaimHeld}
-	ledger.Records = append(ledger.Records, record)
-	if err := ensureReleaseCapacity(ledger); err != nil {
-		return ClaimRecord{}, err
-	}
-	if err := saveClaims(r, ledger); err != nil {
-		return ClaimRecord{}, err
-	}
-	return record, nil
+	return req.reserve(r, ledger)
 }
 
 func Release(dir string, req ClaimRequest) (record ClaimRecord, err error) {
@@ -119,6 +115,9 @@ func Release(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 	}
 	defer func() { err = errors.Join(err, session.close()) }()
 	r := session.root
+	if err := req.checkMode(r); err != nil {
+		return ClaimRecord{}, err
+	}
 	if err := rejectPendingTransitions(r); err != nil {
 		return ClaimRecord{}, err
 	}
@@ -136,13 +135,17 @@ func Release(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 			continue
 		}
 		if record.Status == outputvocab.ClaimReleased {
-			return *record, nil
+			return req.releaseRemote(r)
 		}
 		record.Status = outputvocab.ClaimReleased
 		if err := saveClaims(r, ledger); err != nil {
 			return ClaimRecord{}, err
 		}
-		return *record, nil
+		return req.releaseRemote(r)
+	}
+	// A confirmed remote reservation may outlive a failed local write.
+	if req.GitLease != "" {
+		return req.releaseRemote(r)
 	}
 	return ClaimRecord{}, fmt.Errorf("matching held claim not found")
 }

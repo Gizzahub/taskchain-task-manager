@@ -1,7 +1,7 @@
 ci:
   contract: standard
   dev: &focused
-    description: Check card identity, Git history and work resumption views
+    description: Check card identity, Git history, reservations and work resumption views
     timeout: 5m
     steps:
       - name: migration
@@ -9,6 +9,9 @@ ci:
       - name: work-view
         run: go test -mod=readonly ./internal/dvaqueue ./internal/taskflow ./cmd/taskchain-task-manager -run '^Test(WorkView|DVAQueue|PickCommandRefusals)'
         depends_on: [migration]
+      - name: claims
+        run: go test -mod=readonly ./internal/taskstore ./cmd/taskchain-task-manager -run '^Test(Claim|GitClaim)'
+        depends_on: [work-view]
   commit: *focused
   integrate:
     timeout: 45m

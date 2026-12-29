@@ -16,6 +16,7 @@ func runClaim(args []string, out, errOut io.Writer) int {
 	id := flags.String("id", "", "canonical task ID")
 	owner := flags.String("owner", "", "explicit local owner identity (not authentication)")
 	token := flags.String("token", "", "unique 32 lowercase hex retry identifier")
+	lease := flags.String("git-lease", "", "coordinate via origin for the named Git lease board (see docs/git-claims.md)")
 	asJSON := flags.Bool("json", false, "write JSON")
 	var resume bool
 	if args[0] == "claim" {
@@ -31,7 +32,7 @@ func runClaim(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "expected --dir <board> --id TASK-N --owner <owner> --token <32 lowercase hex> --json")
 		return 2
 	}
-	req := taskstore.ClaimRequest{ID: *id, Owner: *owner, Token: *token}
+	req := taskstore.ClaimRequest{ID: *id, Owner: *owner, Token: *token, GitLease: *lease}
 	var result taskstore.ClaimRecord
 	var err error
 	if args[0] == "claim" && resume {
