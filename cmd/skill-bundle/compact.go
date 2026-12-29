@@ -14,6 +14,8 @@ var compactOwners = map[string]string{
 	"autonomous": "task-execute", "lifecycle": "task-execute",
 }
 
+const compactMarker = "<!-- taskchain-task-manager:compact-v1 -->"
+
 func checkLayout(root string, next bundle) error {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -28,34 +30,32 @@ func checkLayout(root string, next bundle) error {
 		if compact || (name != "task" && name != "task-execute") {
 			continue
 		}
-		// Other clients can have an unrelated "task" skill. Check only the
-		// projected reference paths and never descend through a symlink.
+		// A generic reference filename does not identify a product. Do not
+		// follow links to inspect an unknown client or install beside an alias.
 		dir := filepath.Join(root, entry.Name())
+		if entry.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("cannot identify linked skill %s", dir)
+		}
 		if !entry.IsDir() {
 			continue
 		}
-		refs := filepath.Join(dir, "references")
-		info, err := os.Lstat(refs)
+		skill := filepath.Join(dir, "SKILL.md")
+		info, err := os.Lstat(skill)
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		if !info.IsDir() {
-			continue
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("cannot identify non-regular skill %s", skill)
 		}
-		for short, owner := range compactOwners {
-			if owner != name {
-				continue
-			}
-			_, err := os.Lstat(filepath.Join(refs, short+".md"))
-			if err == nil {
-				return fmt.Errorf("refuse mixed skill layouts at %s", dir)
-			}
-			if !os.IsNotExist(err) {
-				return err
-			}
+		body, err := os.ReadFile(skill)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(body), compactMarker) {
+			return fmt.Errorf("refuse mixed skill layouts at %s", dir)
 		}
 	}
 	return nil
@@ -112,7 +112,7 @@ func compact(legacy, profile bundle) (bundle, error) {
 		if err != nil {
 			return nil, err
 		}
-		files["SKILL.md"] = entry
+		files["SKILL.md"] = entry + "\n" + compactMarker + "\n"
 	}
 	for src, target := range targets {
 		name, rel, _ := strings.Cut(src, "/")

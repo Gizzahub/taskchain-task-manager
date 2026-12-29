@@ -88,9 +88,9 @@ func TestCompactProductFiles(t *testing.T) {
 	}
 }
 
-func TestLegacyAllowsUnrelatedTaskSkill(t *testing.T) {
+func TestCompactAllowsUnrelatedTaskSkill(t *testing.T) {
 	root := t.TempDir()
-	other := files{"SKILL.md": "another product", "references/usage.md": "instructions"}
+	other := files{"SKILL.md": "another product", "references/planning.md": "instructions"}
 	if err := stage(filepath.Join(root, "task"), other); err != nil {
 		t.Fatal(err)
 	}
@@ -165,5 +165,27 @@ func TestCompactDeployment(t *testing.T) {
 	}
 	if err := check(filepath.Join(root, "task"), old["task"]); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCompactRefusesLinkedLayout(t *testing.T) {
+	legacy, profile := compactFixture()
+	projected, err := compact(legacy, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := t.TempDir()
+	if err := deploy(installed, nil, projected, true); err != nil {
+		t.Fatal(err)
+	}
+	for name := range projected {
+		root := t.TempDir()
+		if err := os.Symlink(filepath.Join(installed, name), filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+		if err := deploy(root, nil, legacy, true); err == nil {
+			t.Fatal("accepted linked compact layout")
+		}
+		assertInstalled(t, installed, projected)
 	}
 }
