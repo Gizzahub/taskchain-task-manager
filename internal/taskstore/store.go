@@ -20,12 +20,13 @@ import (
 )
 
 type Entry struct {
-	Path            string    `json:"path"`
-	Card            card.View `json:"card"`
-	NeedsHuman      bool      `json:"-"`
-	ExecutionMode   string    `json:"-"`
-	AllowedPaths    []string  `json:"-"`
-	HasAllowedPaths bool      `json:"-"`
+	NonBlockingMissingDependencies []string  `json:"nonBlockingMissingDependencies,omitempty"`
+	Path                           string    `json:"path"`
+	Card                           card.View `json:"card"`
+	NeedsHuman                     bool      `json:"-"`
+	ExecutionMode                  string    `json:"-"`
+	AllowedPaths                   []string  `json:"-"`
+	HasAllowedPaths                bool      `json:"-"`
 }
 
 // QueueEntry is a runnable card annotated with its execution audience.
@@ -216,6 +217,10 @@ func createWithStep(dir string, req CreateRequest, step func(string) error) (ent
 		return Entry{}, err
 	}
 	if _, err := loadClaims(r, entries); err != nil {
+		return Entry{}, err
+	}
+	entries, err = schedulingEntries(r, entries)
+	if err != nil {
 		return Entry{}, err
 	}
 	if err := validateGraph(entries); err != nil {
@@ -493,6 +498,13 @@ func activeIssueStatus(status string) bool {
 }
 
 func validateDependencies(deps []string, id string, entries []Entry) error {
+	for _, entry := range entries {
+		for _, missing := range entry.NonBlockingMissingDependencies {
+			if sameIdentity(id, missing) {
+				return fmt.Errorf("new ID %s would rebind missing dependency in %s", id, entry.Path)
+			}
+		}
+	}
 	proposed := append([]Entry(nil), entries...)
 	policy := currentPolicy()
 	status, _ := policy.Status(policy.InitialZone())

@@ -182,6 +182,10 @@ func completionForBoard(r *os.Root, entries []Entry, policy boardpolicy.Policy) 
 }
 
 func readyForBoard(r *os.Root, entries []Entry, ledger claimsLedger, policy boardpolicy.Policy) ([]Entry, error) {
+	entries, err := schedulingEntries(r, entries)
+	if err != nil {
+		return nil, err
+	}
 	completion, err := completionForBoard(r, entries, policy)
 	if err != nil {
 		return nil, err

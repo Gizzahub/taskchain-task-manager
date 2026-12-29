@@ -222,6 +222,10 @@ func transitionResult(rec transitionRecord) TransitionResult {
 }
 
 func prepareTransition(r *os.Root, entries []Entry, req TransitionRequest, policy boardpolicy.Policy, digest string) (transitionRecord, error) {
+	entries, err := schedulingEntries(r, entries)
+	if err != nil {
+		return transitionRecord{}, err
+	}
 	var entry Entry
 	for _, e := range entries {
 		if sameIdentity(e.Card.ID, req.ID) && isWorkTask(e.Card.ID) {

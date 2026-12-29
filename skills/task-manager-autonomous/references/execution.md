@@ -8,6 +8,13 @@ missing input and next host action. Never manufacture state, commands or
 evidence locations. Apply the [goal evaluation](evaluation.md) as well as
 these narrower rules.
 
+For a file board, use the current ready or queue verdict for scheduling.
+Do not stop or reconstruct a prerequisite solely because the raw card names
+an ID listed in that item's `nonBlockingMissingDependencies`. Continue the
+authorized work. Absence does not prove completion. Check required inputs
+and verification evidence independently. Respect live blockers and claim
+refusals, and refresh the verdict after board changes.
+
 ## One unfinished item at a time
 
 1. Before selection require the host's readiness verdict. If unavailable,

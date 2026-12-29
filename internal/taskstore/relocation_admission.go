@@ -68,6 +68,10 @@ func (s *relocationSession) prepareRelocation(req RelocationRequest) (relocation
 }
 
 func (s *relocationSession) validateRelocationAdmission(entries []Entry, req RelocationRequest) error {
+	entries, err := schedulingEntries(s.root, entries)
+	if err != nil {
+		return err
+	}
 	completion, err := completionForBoard(s.root, entries, s.policy)
 	if err != nil {
 		return err
