@@ -29,36 +29,61 @@ func git(args ...string) (string, error) {
 var skillName = regexp.MustCompile(`^task-manager-[a-z0-9-]+$`)
 var link = regexp.MustCompile(`\]\(([^)]+)\)`)
 
-func load(ref string) (string, bundle, error) {
+func load(ref, layout string) (string, bundle, error) {
 	rev, err := git("rev-parse", "--verify", "--end-of-options", ref+"^{commit}")
 	if err != nil {
 		return "", nil, err
 	}
 	rev = strings.TrimSpace(rev)
-	raw, err := git("ls-tree", "-rz", rev, "--", "skills/")
+	legacy, err := readTree(rev, "skills/")
 	if err != nil {
 		return "", nil, err
 	}
+	if err := validate(legacy); err != nil {
+		return "", nil, err
+	}
+	if layout == "legacy" {
+		return rev, legacy, nil
+	}
+	if layout != "compact" {
+		return "", nil, fmt.Errorf("unknown layout %q", layout)
+	}
+	profile, err := readTree(rev, "skill-profiles/compact/")
+	if err != nil {
+		return "", nil, err
+	}
+	projected, err := compact(legacy, profile)
+	return rev, projected, err
+}
+
+func readTree(rev, prefix string) (bundle, error) {
+	raw, err := git("ls-tree", "-rz", rev, "--", prefix)
+	if err != nil {
+		return nil, err
+	}
 	b := bundle{}
 	for _, row := range strings.Split(strings.TrimSuffix(raw, "\x00"), "\x00") {
-		meta, file, _ := strings.Cut(row, "\t")
-		name, rel, ok := strings.Cut(strings.TrimPrefix(file, "skills/"), "/")
-		if !strings.HasPrefix(name, "task-manager-") {
+		if row == "" {
 			continue
 		}
-		if !ok || !skillName.MatchString(name) || !fs.ValidPath(rel) || !filepath.IsLocal(filepath.FromSlash(rel)) || strings.Contains(rel, "\\") || !strings.HasPrefix(meta, "100644 blob ") {
-			return "", nil, fmt.Errorf("unsupported bundle entry %q", file)
+		meta, file, _ := strings.Cut(row, "\t")
+		name, rel, ok := strings.Cut(strings.TrimPrefix(file, prefix), "/")
+		if prefix == "skills/" && !strings.HasPrefix(name, "task-manager-") {
+			continue
+		}
+		if !ok || (prefix == "skills/" && !skillName.MatchString(name)) || !fs.ValidPath(rel) || !filepath.IsLocal(filepath.FromSlash(rel)) || strings.Contains(rel, "\\") || !strings.HasPrefix(meta, "100644 blob ") {
+			return nil, fmt.Errorf("unsupported bundle entry %q", file)
 		}
 		content, err := git("cat-file", "blob", strings.TrimPrefix(meta, "100644 blob "))
 		if err != nil {
-			return "", nil, err
+			return nil, err
 		}
 		if b[name] == nil {
 			b[name] = files{}
 		}
 		b[name][rel] = content
 	}
-	return rev, b, validate(b)
+	return b, nil
 }
 
 func validate(b bundle) error {
@@ -155,6 +180,9 @@ func check(dir string, want files) error {
 
 func plan(root string, old, next bundle) ([]string, error) {
 	var changes []string
+	if err := checkLayout(root, next); err != nil {
+		return nil, err
+	}
 	for _, name := range slices.Sorted(maps.Keys(old)) {
 		if next[name] == nil {
 			return nil, fmt.Errorf("refuse implicit removal of %s", name)
@@ -212,6 +240,9 @@ func deployWithRename(root string, old, next bundle, apply bool, moveDir func(st
 		return fmt.Errorf("check for another or interrupted deployment: %w", err)
 	}
 	defer func() { err = errors.Join(err, os.Remove(lock)) }()
+	if err = checkLayout(root, next); err != nil {
+		return err
+	}
 	work, err := os.MkdirTemp(parent, ".task-manager-skills-")
 	if err != nil {
 		return err
@@ -281,6 +312,7 @@ func deployWithRename(root string, old, next bundle, apply bool, moveDir func(st
 }
 
 func run() error {
+	layout := flag.String("layout", "legacy", "skill layout: legacy or compact")
 	root := flag.String("dir", "", "existing client skills directory")
 	from := flag.String("from", "", "trusted installed Git revision (omit for new installation)")
 	to := flag.String("to", "HEAD", "trusted target Git revision")
@@ -293,13 +325,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	rev, next, err := load(*to)
+	rev, next, err := load(*to, *layout)
 	if err != nil {
 		return err
 	}
 	old := bundle{}
 	if *from != "" {
-		base, b, e := load(*from)
+		base, b, e := load(*from, *layout)
 		if e != nil {
 			return e
 		}

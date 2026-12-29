@@ -1,0 +1,28 @@
+# Classify the next action
+
+Ask what concrete action remains, who can perform it, and what result would
+end it. Use the owner's declared process. Classify before searching for a
+matching record in that process. A missing destination is a routing gap to
+report, not permission to open an implementation card.
+
+| Next action | Destination |
+|---|---|
+| Deliver a bounded change, investigation or repair | Task with a checkable outcome |
+| Observe a window or repeat a measurement | Monitor with owner, interval, evidence and end condition |
+| Repeat an operational exercise | Drill with runbook, prerequisites, schedule and actual results |
+| Person must act, e.g. change their password | Human action or supported manual lane. Never collect the password |
+| Person must inspect a result | Verification checklist or review criterion on the existing work |
+| Choose a policy or accept a tradeoff | Decision by the responsible person |
+| Await an existing request or prerequisite | Wait on the original work with owner, reference and resume condition |
+
+Do not classify by keywords. Implementing a monitor or fixing a password
+screen is bounded work. For mixed requests, keep the actionable part and
+link independent follow-up to its owner. A record does not schedule an
+observation or authorize an exercise. A finding may lead to a separate repair.
+
+For a board exposing the Task Manager queue, select implementations only
+from `agentRunnable`. The full `runnable` list includes human work.
+Honor narrower host rules, claims, holds and required waits. A missing or
+invalid eligibility result cannot grant execution. Never derive permission
+from a title or unchecked human verification criterion. Preserve human
+dependencies in plans. Recheck eligibility before dispatch.

@@ -4,6 +4,8 @@ ci:
     description: Check card identity, Git history, reservations and work resumption views
     timeout: 5m
     steps:
+      - name: routing
+        run: go test -mod=readonly ./cmd/skill-bundle ./internal/taskstore -run '^Test(Compact|QueueSeparates|QueueHumanAssignment)'
       - name: migration
         run: go test -mod=readonly ./internal/card ./internal/cardid ./internal/githistory ./cmd/taskchain-task-manager -run 'Test(Migration|PlanMigration|Import|Scan|Parse)'
       - name: work-view

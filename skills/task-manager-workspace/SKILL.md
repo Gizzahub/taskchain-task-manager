@@ -41,5 +41,4 @@ mutation ownership from that request.
 For a reproducible, synthetic example, resolve this skill's installed directory
 and read [assets/workspace/README.md](assets/workspace/README.md). Copy that
 asset directory to a temporary workspace before initializing its two Git repos;
-do not write into an installed skill directory. Asset paths are relative to this
-`SKILL.md`, so the example works after the whole bundle is copied elsewhere.
+do not write into an installed skill directory. Asset paths are relative to the bundle root, so the example works after the whole bundle is copied elsewhere.

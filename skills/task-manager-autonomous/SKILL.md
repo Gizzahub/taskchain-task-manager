@@ -59,11 +59,15 @@ the missing host decision. Ordinary goal planning grants no queue authority.
    eligible unit with a concrete remaining gap. Respect live board blocks,
    reserved work and host limits. If there is no plan, derive a bounded
    proposal from in-scope findings and use only the authorized portion.
-2. Check permissions, remaining allowance and current ownership again.
+2. Recheck [execution eligibility](../task-manager-intake/references/classification.md),
+   permissions, remaining allowance and current ownership.
    Account for the attempt as defined in the evaluation procedure. Use
    the [lifecycle skill](../task-manager-lifecycle/SKILL.md) for isolation,
    purpose and recovery. Keep experiment and review runs out of delivery.
-3. Implement the unit and collect required checks and independent review.
+3. Implement the unit. When the candidate is inspectable, use the authorized
+   board handoff to review without waiting for background checks or cleanup.
+   Keep unmet criteria open. This does not advance the queue or certify success.
+   Collect required checks and independent review.
    Use the target's integration provider only when its conditions are met.
    Record actual outcomes against the precise candidate and target. Use
    only the authorized board writer for permitted transitions.

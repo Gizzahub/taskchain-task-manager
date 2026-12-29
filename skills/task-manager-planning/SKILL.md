@@ -66,6 +66,9 @@ or silently choose one match. Local finding labels remain distinct from cards.
 
 ## Select and order work
 
+Apply the [execution eligibility rules](../task-manager-intake/references/classification.md).
+Separate human and external dependencies from the proposed agent queue.
+
 1. Preserve the goal, exclusions, target revisions, acceptance sources, card
    references and evidence. If the target changed, request a fresh observation
    for affected rows. Summarize overlapping outcomes without merging card identities.
