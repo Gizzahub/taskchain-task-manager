@@ -204,3 +204,36 @@ func TestGitClaimOriginAndDeclaration(t *testing.T) {
 	}
 	leaseCall(repo, "claim", "TASK-1", token).expect(t, false)
 }
+
+func TestGitClaimExplicitEmptyAndForeignRepository(t *testing.T) {
+	remote, repos := gitClaimClones(t)
+	outside := t.TempDir()
+	board := filepath.Join(outside, "tasks")
+	for _, args := range [][]string{{"init", "--dir", board, "--json"}, {"create", "--dir", board, "--title", "synthetic", "--json"}} {
+		var diag bytes.Buffer
+		if run(args, &bytes.Buffer{}, &diag) != 0 {
+			t.Fatal(diag.String())
+		}
+	}
+	token := strings.Repeat("c", 32)
+	for _, verb := range []string{"claim", "release"} {
+		got := leaseCall(outside, verb, "TASK-1", token, "--git-lease=")
+		if got.code != 2 || got.out != "" {
+			t.Fatalf("empty lease: %+v", got)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(board, ".task-manager-git-lease"), []byte("demo\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("foreign git dir", func(t *testing.T) {
+		t.Setenv("GIT_DIR", filepath.Join(repos[0], ".git"))
+		t.Setenv("GIT_WORK_TREE", repos[0])
+		leaseCall(outside, "claim", "TASK-1", token, "--git-lease", "demo").expect(t, false)
+	})
+	if _, err := os.Stat(filepath.Join(board, ".task-manager-git-client")); !os.IsNotExist(err) {
+		t.Fatal("unexpected client enrollment", err)
+	}
+	if got := gitOut(t, "-C", remote, "for-each-ref", claimBranch); got != "" {
+		t.Fatal("foreign origin changed")
+	}
+}

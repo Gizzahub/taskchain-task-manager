@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -36,6 +37,13 @@ func (out *response) Write(p []byte) (int, error) {
 // Run plumbing only. Never use the checkout index or move its HEAD. Do not
 // expose transport diagnostics (which can contain URLs) to the caller.
 func (r repository) git(ctx context.Context, input []byte, args ...string) (string, error) {
+	// Never inherit an enclosing Git command's repository or index. Even
+	// a plain directory outside a checkout must not use another origin.
+	for _, key := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_NAMESPACE", "GIT_REPLACE_REF_BASE", "GIT_SHALLOW_FILE", "GIT_GRAFT_FILE", "GIT_EXEC_PATH"} {
+		if os.Getenv(key) != "" {
+			return "", fmt.Errorf("Git claims refuse repository override %s", key)
+		}
+	}
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = r.dir
 	cmd.Env = append(cmd.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_NO_REPLACE_OBJECTS=1",
