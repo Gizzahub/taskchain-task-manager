@@ -2,13 +2,12 @@ package taskstore
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 )
 
 func TestReadActivePolicyUsesBoundAuthorityWithoutWrites(t *testing.T) {
@@ -78,33 +77,31 @@ func TestReadActivePolicyRejectsPendingSharedAuthority(t *testing.T) {
 }
 
 func TestTargetFileRoleAdmissionRejectsUnknownBeforePreparation(t *testing.T) {
-	dir := claimBoard(t)
-	if err := os.WriteFile(filepath.Join(dir, "unexpected.bin"), []byte("preserve"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r, err := openBoard(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer r.Close()
-	unlock, err := lock(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unlock()
-	j, err := loadTransitions(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	target, err := boardpolicy.New(boardpolicy.Declaration{Modules: []string{}, FileRolesDeclared: true, FileRoles: []boardpolicy.FileRole{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, err = preparePolicyChangeWithModules(r, target, policyAuthorityBinding{AuthorityID: strings.Repeat("a", 32), Scope: "local"}, "", j, nil, false)
-	if err == nil || !strings.Contains(err.Error(), "file-role admission") {
-		t.Fatalf("target admission error = %v", err)
-	}
-	if _, err := r.Lstat(policyFile); !os.IsNotExist(err) {
-		t.Fatalf("target preflight wrote policy file: %v", err)
+	for _, version := range []int{4, 5} {
+		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+			dir := claimBoard(t)
+			discoveryFile(t, dir, "unexpected.bin", "preserve exactly\r\n")
+			r, err := openBoard(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Close()
+			unlock, err := lock(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer unlock()
+
+			target := writerRolePolicy(t, version)
+			binding := policyAuthorityBinding{AuthorityID: strings.Repeat("a", 32), Scope: "local"}
+			before := boardBytes(t, dir)
+			_, _, err = preparePolicyActivation(r, target, binding, "")
+			if err == nil || !strings.Contains(err.Error(), "file-role admission") || !strings.Contains(err.Error(), "unexpected.bin") {
+				t.Fatalf("target admission error = %v", err)
+			}
+			if !reflect.DeepEqual(before, boardBytes(t, dir)) {
+				t.Fatal("rejected target policy preparation changed the board")
+			}
+		})
 	}
 }
