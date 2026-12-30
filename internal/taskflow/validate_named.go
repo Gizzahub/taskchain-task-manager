@@ -73,7 +73,7 @@ func (t CriterionTree) Cleanup(errOut io.Writer) {
 // refusal). already-passing errors follow the probe tree, not a second probe
 // of the work tree.
 func ValidateNamed(ctx context.Context, w io.Writer, root, tasksDir string, files []string, tree CriterionTree) (invalid, firstErrors int, err error) {
-	policy, policyErr := ActiveBoardPolicy(root)
+	policy, policyErr := activeBoardPolicyAt(root, tasksDir)
 	if policyErr != nil {
 		return 0, 0, &BoardUnavailable{Err: policyErr}
 	}
@@ -81,7 +81,10 @@ func ValidateNamed(ctx context.Context, w io.Writer, root, tasksDir string, file
 	if structureErr != nil {
 		return 0, 0, &BoardUnavailable{Err: structureErr}
 	}
-	index := buildCorpusIndex(root)
+	index, indexErr := buildCorpusIndexIn(root, tasksDir, &policy)
+	if indexErr != nil {
+		return 0, 0, &BoardUnavailable{Err: indexErr}
+	}
 	var citations Citations
 	total := Admission{Tree: tree.Description}
 	rels := make([]string, 0, len(files))

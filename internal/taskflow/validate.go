@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 	"gopkg.in/yaml.v3"
 )
 
@@ -122,7 +123,7 @@ func validateCard(ctx context.Context, root, tasksDir string, card *Card, index 
 		}
 	}
 
-	kind, ok := resolveCanonicalKind(card.RepoRel(), fields, &result)
+	kind, ok := resolveCanonicalKind(card.TasksRel, fields, &result)
 	if !ok {
 		// The file carries canonical task frontmatter, has no usable ID to
 		// derive its kind from, and lives in a directory this schema does not
@@ -132,7 +133,7 @@ func validateCard(ctx context.Context, root, tasksDir string, card *Card, index 
 	}
 	validateCanonicalFilename(&result, card)
 	if kind != canonicalPlan {
-		validateCanonicalStatus(card.RepoRel(), fields, &result)
+		validateCanonicalStatus(card.TasksRel, fields, &result)
 	}
 	validateZonePathCitations(&result, card, index)
 	warnDoingZoneExit(&result, card)
@@ -186,7 +187,7 @@ func validateCanonicalFilename(result *ValidationResult, card *Card) {
 // warnDoingZoneExit warns when a doing card's every criterion is checked but
 // the card never left the zone: the work looks finished, the board disagrees.
 func warnDoingZoneExit(result *ValidationResult, card *Card) {
-	zone, ok := statusZone(card.RepoRel())
+	zone, ok := statusZone(card.TasksRel)
 	if !ok || zone != StatusInProgress.Dir() {
 		return
 	}
@@ -520,11 +521,14 @@ func validateAllIn(ctx context.Context, root, tasksDir string, tree *CriterionTr
 	if err != nil {
 		return nil, Citations{}, err
 	}
-	return validateCardsIn(ctx, root, tasksDir, cards, tree, checks...)
+	return validateCardsIn(ctx, root, tasksDir, cards, nil, tree, checks...)
 }
 
-func validateCardsIn(ctx context.Context, root, tasksDir string, cards []*Card, tree *CriterionTree, checks ...cardCheck) ([]ValidationResult, Citations, error) {
-	index := buildCorpusIndex(root)
+func validateCardsIn(ctx context.Context, root, tasksDir string, cards []*Card, policy *boardpolicy.Policy, tree *CriterionTree, checks ...cardCheck) ([]ValidationResult, Citations, error) {
+	index, err := buildCorpusIndexIn(root, tasksDir, policy)
+	if err != nil {
+		return nil, Citations{}, err
+	}
 	citations := Citations{}
 	results := make([]ValidationResult, 0, len(cards))
 	for _, card := range cards {

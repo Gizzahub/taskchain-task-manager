@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 )
 
 // The zone-path citation gate rejects a live card's body citing a
@@ -124,20 +126,28 @@ type corpusIndex struct {
 }
 
 func buildCorpusIndex(root string) *corpusIndex {
+	// Existing-card lookup uses the default board and its lenient reader.
+	index, _ := buildCorpusIndexIn(root, tasksDirName(), nil)
+	return index
+}
+
+func buildCorpusIndexIn(root, tasksDir string, policy *boardpolicy.Policy) (*corpusIndex, error) {
 	index := &corpusIndex{
 		filenames: map[string]struct{}{},
 		paths:     map[string][]string{},
 	}
-	cards, err := FindCards(root, false)
+	cards, err := findCardsInWithPolicy(root, tasksDir, false, policy, false, false)
 	if err != nil {
-		return index
+		return index, err
 	}
+	// Citations use the canonical tasks/<zone>/... spelling even when the
+	// selected board is stored elsewhere.
 	for _, card := range cards {
 		base := filepath.Base(card.TasksRel)
 		index.filenames[base] = struct{}{}
-		index.paths[base] = append(index.paths[base], card.RepoRel())
+		index.paths[base] = append(index.paths[base], pathJoin(TasksDir, card.TasksRel))
 	}
-	return index
+	return index, nil
 }
 
 // validateZonePathCitations checks one card's body citations against the

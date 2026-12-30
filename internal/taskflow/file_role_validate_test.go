@@ -108,3 +108,60 @@ func TestFileRoleValidationUsesSelectedBoard(t *testing.T) {
 		})
 	}
 }
+
+func TestSelectedBoardCitationLocations(t *testing.T) {
+	const board = "issue/done/selected"
+	const other = "plan/done/other"
+	const file = board + "/todo/001-source.md"
+	const body = "---\nid: TASK-001\ntype: feature\ntitle: source\nstatus: todo\npriority: P2\n---\n\n## Summary\n\n" +
+		"tasks/done/002-target.md tasks/_archive/003-saved.md tasks/todo/004-other.md\n\n" +
+		"## Completion Criteria\n\n- [ ] confirmed | verify: human\n"
+	root := t.TempDir()
+	t.Setenv("TASKS_DIR", other)
+	writeRoleFixture(t, root, file, body)
+	writeRoleFixture(t, root, board+"/AGENTS.md", "guidance\n")
+	writeRoleFixture(t, root, board+"/done/002-target.md", "target\n")
+	writeRoleFixture(t, root, board+"/_archive/003-saved.md", "saved\n")
+	writeRoleFixture(t, root, other+"/todo/002-target.md", "different zone\n")
+	writeRoleFixture(t, root, other+"/todo/004-other.md", "other board only\n")
+
+	got, _, err := validateAllWithPolicy(t.Context(), root, board, rolePolicy(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var source *ValidationResult
+	for i := range got {
+		if got[i].Path == file {
+			source = &got[i]
+		}
+	}
+	if source == nil || len(source.Errors) != 1 || source.Errors[0].Field != "zone_path_citation" ||
+		!strings.Contains(source.Errors[0].Message, "004-other.md") {
+		t.Fatalf("only the other board's target should be missing: %+v", got)
+	}
+	for _, warning := range source.Warnings {
+		if warning.Field == "zone_path_stale" || warning.Field == "location" {
+			t.Fatalf("board path confused with a zone: %+v", warning)
+		}
+	}
+
+	writeRoleFixture(t, root, other+"/.task-manager-policy.json", "{}")
+	var out strings.Builder
+	invalid, count, err := ValidateNamed(t.Context(), &out, root, board, []string{file}, CriterionTree{ProbeDir: root})
+	if err != nil || invalid != 1 || count != 1 || !strings.Contains(out.String(), "tasks/todo/004-other.md") ||
+		strings.Contains(out.String(), "citation names an old zone") {
+		t.Fatalf("named validation: invalid=%d errors=%d err=%v output=%s", invalid, count, err, out.String())
+	}
+}
+
+func TestValidateNamedRejectsSelectedOrphanPolicy(t *testing.T) {
+	t.Setenv("TASKS_DIR", "other")
+	root := t.TempDir()
+	writeRoleFixture(t, root, "selected/todo/001-card.md", "card\n")
+	writeRoleFixture(t, root, "selected/.task-manager-policy.json", "{}")
+	var out strings.Builder
+	_, _, err := ValidateNamed(t.Context(), &out, root, "selected", []string{"selected/todo/001-card.md"}, CriterionTree{ProbeDir: root})
+	if _, ok := err.(*BoardUnavailable); !ok || out.Len() != 0 {
+		t.Fatalf("expected unavailable board before card output, got %v, %q", err, out.String())
+	}
+}

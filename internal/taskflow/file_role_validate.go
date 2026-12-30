@@ -35,7 +35,7 @@ func validateAllWithPolicy(ctx context.Context, root, tasksDir string, policy bo
 	if err != nil {
 		return nil, Citations{}, err
 	}
-	results, citations, err := validateCardsIn(ctx, root, tasksDir, cards, tree, checks...)
+	results, citations, err := validateCardsIn(ctx, root, tasksDir, cards, &policy, tree, checks...)
 	if err != nil {
 		return nil, Citations{}, err
 	}
