@@ -78,6 +78,12 @@ func InspectBoard(root, tracker, mode string) (Inspection, error) {
 	if err != nil {
 		return r, err
 	}
+	return inspectCards(r, dir, cards, nil), nil
+}
+
+// A planner can retain eligible documents for this one snapshot. Plain
+// inspection never retains card contents or exposes them in its result.
+func inspectCards(r Inspection, dir string, cards []*Card, reviewDocs map[*Card]*card.Document) Inspection {
 	r.Board = filepath.ToSlash(dir)
 	r.Coverage = "local"
 	r.Next = "Review the declared policies and remaining actions with the board owner."
@@ -87,9 +93,13 @@ func InspectBoard(root, tracker, mode string) (Inspection, error) {
 		// The lenient board reader flattens YAML strings and booleans. Use the
 		// queue decoder before treating needs-human as a typed declaration.
 		doc, err := card.Parse(c.Raw)
+		human := card.HumanAssignment(c.Agent, c.ExecTier) || (err == nil && doc.NeedsHuman())
+		if reviewDocs != nil && err == nil && !human && c.Status == StatusInProgress && doc.ExecutionMode() == "implementation" && doc.View().ID == c.ID {
+			reviewDocs[c] = doc
+		}
 		r.Cards = append(r.Cards, ObservedCard{
 			ID: c.ID, Path: c.RepoRel(), Status: c.Status, Archived: storageDir(c.TasksRel) != "",
-			Human:           card.HumanAssignment(c.Agent, c.ExecTier) || (err == nil && doc.NeedsHuman()),
+			Human:           human,
 			invalidMetadata: err != nil,
 		})
 		if id, err := cardid.Parse(c.ID); err == nil {
@@ -99,12 +109,12 @@ func InspectBoard(root, tracker, mode string) (Inspection, error) {
 			keys[k] = append(keys[k], c)
 		}
 	}
-	if mode == "diagnose" {
+	if r.Mode == "diagnose" {
 		for i, c := range cards {
 			r.diagnose(c, r.Cards[i], ids, keys)
 		}
 	}
-	return r, nil
+	return r
 }
 
 func (r *Inspection) diagnose(c *Card, obs ObservedCard, ids, keys map[string][]*Card) {

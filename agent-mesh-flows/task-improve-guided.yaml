@@ -1,0 +1,19 @@
+name: task-improve-guided
+description: "Review tracker selection and proposed changes before a separate writer operation"
+contract:
+  goal: "Confirm the declared tracker and writer, then review individual actions"
+  expected_results:
+    - "Discovery signals and guided next steps for the selected host"
+  success_criteria:
+    - "Even non-interactive runs remain read-only"
+pipeline_role: worker
+interactive:
+  auto_decide: [discover, proposal]
+steps:
+  - id: discover
+    type: shell
+    action: taskchain-task-manager task discover --json
+  - id: proposal
+    type: shell
+    depends_on: [discover]
+    action: taskchain-task-manager task improve-guided --json

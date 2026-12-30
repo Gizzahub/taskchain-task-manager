@@ -1,0 +1,13 @@
+name: task-improve
+description: "Group board findings into independent read-only improvement proposals"
+contract:
+  goal: "Review current findings, suggested handoffs and exact review candidates"
+  expected_results:
+    - "A task-improve/1 report, with checked singleton units when eligible"
+  success_criteria:
+    - "No transition or claim is made by this flow"
+pipeline_role: worker
+steps:
+  - id: propose
+    type: shell
+    action: taskchain-task-manager task improve --json

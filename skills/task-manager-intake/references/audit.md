@@ -52,3 +52,21 @@ A repeated binding may be intentional. Compare inputs and stages before
 calling it redundant. Classify unchecked residuals separately and retain
 links to the original work. Return the evidence, uncertainty and suggested
 next action without moving any card.
+
+## Propose improvements
+
+Use `taskchain-task-manager task improve-guided --interactive` for a new
+selection, or `taskchain-task-manager task improve --json` with the declared
+tracker and writer. The optional task-improve and task-improve-guided flows
+read TASKCHAIN_TRACKER and TASKCHAIN_WRITER in the target repository. Keep
+the settings scoped to that invocation. A directory name cannot choose them.
+
+For a new adoption, present the board location, writer and handling of human
+actions, checks, monitors and drills. With explicit adoption authority use
+the product's separate init operation for the chosen empty destination, then
+discover again. Do not set policy from a suggestion or overwrite a board.
+For an existing board show each item's path, findings and recommendation.
+Keep owner decisions outside the proposed execution batch. Check each
+review candidate against the implementation evidence and original open
+criteria. Report the proposed target and digest for each selected item.
+Stop here. A guided choice or a successful batch check is not write permission.
