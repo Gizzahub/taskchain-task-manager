@@ -134,6 +134,7 @@ func TestFileRoleReadinessJSONAndMissingBoard(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			t.Chdir(root)
+			t.Setenv("TASKS_DIR", "tasks")
 			writeRoleFixture(t, root, "tasks/AGENTS.md", guide)
 			writeRoleFixture(t, root, "tasks/unowned.txt", "unexpected\n")
 			lint, err := LintWithPolicy(root, policy)
