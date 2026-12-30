@@ -3,6 +3,7 @@ package boardfiles
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
@@ -58,6 +59,59 @@ func TestResidueDisabledPolicyKeepsGitkeepAndListsEmptyDirectories(t *testing.T)
 	}
 	if got.Enabled || len(got.Files) != 0 || len(got.Dirs) != 1 || got.Dirs[0] != "blocked" {
 		t.Fatalf("result = %+v", got)
+	}
+}
+
+func TestResidueKeepsLegacyEngineStateEvenWhenReported(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		policy boardpolicy.Policy
+		report bool
+	}{
+		{"legacy", boardpolicy.Default(), false},
+		{"v4", residuePolicy(t), true},
+		{"v5", v5Policy(t), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.policy.HasFileRole("AGENTS.md") {
+				mustWrite(t, filepath.Join(dir, "AGENTS.md"), nil)
+			}
+			mustMkdir(t, filepath.Join(dir, "todo"))
+			mustWrite(t, filepath.Join(dir, ".batch-state.yaml"), []byte("cursor: 1\n"))
+			for _, name := range []string{".ce-metrics", ".ce-task-cleanup.lock", ".ce-task-cleanup-1234567890"} {
+				mustMkdir(t, filepath.Join(dir, name))
+				mustMkdir(t, filepath.Join(dir, name, "empty"))
+				mustWrite(t, filepath.Join(dir, name, ".gitkeep"), nil)
+			}
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { root.Close() })
+
+			scan, err := ScanRoot(root, tc.policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var reported, want []string
+			for _, finding := range scan.Findings {
+				reported = append(reported, finding.Path)
+			}
+			if tc.report {
+				want = []string{".batch-state.yaml", ".ce-metrics", ".ce-task-cleanup-1234567890", ".ce-task-cleanup.lock"}
+			}
+			if !slices.Equal(reported, want) {
+				t.Fatalf("reported %q, want %q", reported, want)
+			}
+			got, err := ResidueRoot(root, tc.policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Refuse != "" || len(got.Warnings) != 0 || len(got.Files) != 0 || !slices.Equal(got.Dirs, []string{"todo"}) {
+				t.Fatalf("unexpected cleanup plan: %+v", got)
+			}
+		})
 	}
 }
 

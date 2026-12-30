@@ -58,6 +58,18 @@ func TestRemoveResidueDeletesGitkeepThenEmptyDirectory(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, ".ce-task-cleanup.lock"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	quarantine, err := os.MkdirTemp(dir, ".ce-task-cleanup-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(quarantine, "empty")
+	if err := os.Mkdir(empty, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	keep := filepath.Join(quarantine, ".gitkeep")
+	if err := os.WriteFile(keep, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "todo", ".gitkeep"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +96,31 @@ func TestRemoveResidueDeletesGitkeepThenEmptyDirectory(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(dir, ".ce-task-cleanup.lock")); err != nil {
 		t.Fatal(err)
+	}
+	if info, err := os.Lstat(empty); err != nil || !info.IsDir() {
+		t.Fatalf("quarantine directory changed: %v, %v", info, err)
+	}
+	if info, err := os.Lstat(keep); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		t.Fatalf("quarantine file changed: %v, %v", info, err)
+	}
+}
+
+func TestWriterPruningKeepsEmptyQuarantine(t *testing.T) {
+	dir := t.TempDir()
+	quarantine, err := os.MkdirTemp(dir, ".ce-task-cleanup-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+	if warnings := pruneEmptyParents(root, filepath.Base(quarantine), residueApplyPolicy(t)); len(warnings) != 0 {
+		t.Fatalf("unexpected warnings: %v", warnings)
+	}
+	if info, err := os.Lstat(quarantine); err != nil || !info.IsDir() {
+		t.Fatalf("empty quarantine changed: %v, %v", info, err)
 	}
 }
 
