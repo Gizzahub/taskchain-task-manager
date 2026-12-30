@@ -138,6 +138,40 @@ func TestRecommendEmptyReasons(t *testing.T) {
 	}
 }
 
+func TestPromotePlanSkipsArchivedRecommendations(t *testing.T) {
+	for _, storage := range []string{"_archive", "archive"} {
+		t.Run(storage, func(t *testing.T) {
+			root := t.TempDir()
+			writeCards(t, root,
+				"tasks/"+storage+"/plan/001-old.md", cardDoc("PLAN-1", "Old", "P2", "S", "children: [TASK-7]\n"),
+				"tasks/"+storage+"/done/008-finished.md", cardDoc("TASK-8", "Finished", "P2", "S", ""),
+			)
+			report, err := Recommend(root, RecommendOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if report.Plans.Promote != nil || report.EmptyReason != "plans-residual" || report.Plans.Residual != 1 {
+				t.Fatalf("archived only: reason=%q plans=%+v", report.EmptyReason, report.Plans)
+			}
+
+			const live = "tasks/plan/002-current.md"
+			writeCards(t, root, live, cardDoc("PLAN-2", "Current", "P2", "S", "children: [TASK-8, TASK-9]\n"))
+			report, err = Recommend(root, RecommendOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			p := report.Plans.Promote
+			if p == nil || p.PlanPath != live || p.ChildID != "TASK-9" || report.EmptyReason != "promote-plan-row" {
+				t.Fatalf("mixed: reason=%q promote=%+v", report.EmptyReason, p)
+			}
+			if report.Plans.Total != 2 || report.Plans.Residual != 2 || len(report.Plans.ResidualPlans) != 2 ||
+				report.Plans.ResidualPlans[1].Completed != 1 {
+				t.Fatalf("lost plan history: %+v", report.Plans)
+			}
+		})
+	}
+}
+
 func cardDoc(id, title, priority, effort, extra string) string {
 	return "---\nid: " + id + "\ntitle: " + title + "\npriority: " + priority + "\neffort: " + effort + "\ncreated: 2026-10-11\n" + extra + "---\n\n## Summary\n\nWork.\n\n## Completion Criteria\n\n- [ ] <observable condition>\n"
 }

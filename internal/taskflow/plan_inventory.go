@@ -90,7 +90,8 @@ func DerivePlanInventory(cards []*Card) PlanInventory {
 		}
 		inv.Residual++
 		inv.ResidualPlans = append(inv.ResidualPlans, summary)
-		if inv.Promote == nil && promote != nil {
+		// Archived plans count toward progress, but plan-promote only reads live cards.
+		if inv.Promote == nil && promote != nil && storageDir(card.TasksRel) == "" {
 			inv.Promote = promote
 		}
 	}
