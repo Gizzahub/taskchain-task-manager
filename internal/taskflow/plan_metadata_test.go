@@ -15,7 +15,7 @@ func TestPlanMetadataSelectedBoard(t *testing.T) {
 			const missing = "todo/004-missing.md"
 			const work = "\ntype: feature\ntitle: child\npriority: P2\n---\n\n## Summary\n\nchild\n\n## Completion Criteria\n\n- [ ] check | verify: human\n"
 			for rel, content := range map[string]string{
-				plan:                   "---\nid: PLAN-001\ntype: plan\ntitle: plan\nscope: example\nchildren: [TASK-002, TASK-005]\ntotal-tasks: 2\ncompleted-tasks: 1\nprogress: 100\n---\n\n## Goal\n\nexample\n\n## Children\n\nexample\n",
+				plan:                   "---\nid: PLAN-001\ntype: plan\ntitle: plan\nscope: example\ntarget-date: 2027-01-31\nchildren: [TASK-002, TASK-005]\ntotal-tasks: 2\ncompleted-tasks: 1\nprogress: 100\n---\n\n## Goal\n\nexample\n\n## Children\n\nexample\n",
 				wrong:                  "---\nid: TASK-002\nparent: PLAN-099" + work,
 				malformed:              "---\nid: TASK-003\nparent: [PLAN-001]" + work,
 				missing:                "---\nid: TASK-004\nparent: PLAN-001" + work,
