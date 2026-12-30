@@ -13,6 +13,9 @@ import (
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, out, errOut io.Writer) int {
+	if len(args) > 0 && (args[0] == "version" || args[0] == "--version") {
+		return runVersion(args[1:], out, errOut)
+	}
 	if len(args) > 0 && args[0] == "beads-verify-import" {
 		return runBeadsVerifyImport(args[1:], out, errOut)
 	}
@@ -114,6 +117,7 @@ func run(args []string, out, errOut io.Writer) int {
 	}
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "help") {
 		fmt.Fprintln(out, "Usage: taskchain-task-manager <show|validate> <file> --json")
+		fmt.Fprintln(out, "       taskchain-task-manager <version|--version> [--json]")
 		fmt.Fprintln(out, "       taskchain-task-manager validate <file> --config <validation.yaml> --json")
 		fmt.Fprintln(out, "       taskchain-task-manager validate-completion <file> --config <validation.yaml> --json")
 		fmt.Fprintln(out, "       taskchain-task-manager validate-policy <policy.yaml> --json")

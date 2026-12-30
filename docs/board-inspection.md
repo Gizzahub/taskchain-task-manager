@@ -2,6 +2,19 @@
 
 저장소 루트에서 실행한다. 스킬과 Agent Mesh 없이도 사용할 수 있다.
 
+설치본의 동작이 문서와 다르면 먼저 `taskchain-task-manager version --json`으로
+실행 중인 바이너리를 확인한다. 보드 밖에서도 쓸 수 있다. 사람이 읽을 때는
+`taskchain-task-manager --version`을 쓴다.
+
+- `version`은 Go 모듈 버전이다. `(devel)`은 릴리스 번호가 아니다.
+- `revision`은 빌드에 기록된 커밋이다. 검사한 커밋 전체와 비교한다.
+- `modified`가 `true`이면 빌드 당시 로컬 변경이 있었다. 알 수 없는 정보는
+  JSON에서 `null`이다. 커밋이 같아도 수정 여부가 불명확하면 동일한 소스로 단정하지 않는다.
+
+이 정보만으로 검사 통과나 보드 채택을 판단할 수 없다.
+
+## 보드 후보와 진단
+
 ```sh
 taskchain-task-manager task discover --tracker unknown --json
 taskchain-task-manager task discover --tracker local --json
