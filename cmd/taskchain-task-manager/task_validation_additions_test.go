@@ -158,6 +158,27 @@ func TestListBytesAndFilters(t *testing.T) {
 	}
 }
 
+func TestPreflightHelpExplainsRunnableCount(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, flag := range []string{"--help", "-h"} {
+		t.Run(flag, func(t *testing.T) {
+			code, stdout, stderr := runTaskOut(t, "preflight", flag)
+			if code != 0 || stderr != "" {
+				t.Fatalf("code=%d stderr=%q", code, stderr)
+			}
+			for _, want := range []string{
+				"usage: taskchain-task-manager task preflight ",
+				"runnable count", "card-level checks", "open dependencies",
+				"task board --work", "does not authorize execution",
+			} {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("help missing %q:\n%s", want, stdout)
+				}
+			}
+		})
+	}
+}
+
 func TestPreflightPrintsRawPriority(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)

@@ -60,6 +60,9 @@ func taskPreflight(ctx context.Context, args []string, out io.Writer) error {
 		switch {
 		case arg == "--help" || arg == "-h":
 			fmt.Fprintln(out, "usage: taskchain-task-manager task preflight [--zone <zone>[,<zone>]] [--max-card-bytes N] [--json]")
+			fmt.Fprintln(out, `The runnable count includes cards that pass card-level checks even if they
+have open dependencies. Use task board --work to check dependency waits.
+Preflight does not authorize execution.`)
 			return nil
 		case arg == "--json":
 			asJSON = true
