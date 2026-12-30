@@ -27,11 +27,11 @@ func (e *BoardUnavailable) Unwrap() error { return e.Err }
 func (e *BoardUnavailable) ExitCode() int { return 2 }
 
 // validateAllWithPolicy uses the same card validation rules with the
-// authority-bound schema 4 reader. It is intentionally internal: policy
+// authority-bound file-role reader. It is intentionally internal: policy
 // resolution stays at the command/gate boundary. Structure findings come
 // from boardfiles.Scan and stay warnings.
 func validateAllWithPolicy(ctx context.Context, root, tasksDir string, policy boardpolicy.Policy, tree *CriterionTree, checks ...cardCheck) ([]ValidationResult, Citations, error) {
-	cards, err := FindCardsWithPolicy(root, true, policy)
+	cards, err := findCardsInWithPolicy(root, tasksDir, true, &policy, false, false)
 	if err != nil {
 		return nil, Citations{}, err
 	}

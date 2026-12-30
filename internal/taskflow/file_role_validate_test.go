@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 )
 
 func TestValidateAllWithPolicyReportsUnknownFileAsWarning(t *testing.T) {
@@ -80,5 +82,29 @@ func TestValidateNamedLegacyBoardDoesNotEmitStructure(t *testing.T) {
 	rendered := out.String()
 	if strings.Contains(rendered, "no declared task-board role") || !strings.Contains(rendered, "Validating: tasks/todo/001-a.md") {
 		t.Fatalf("named render = %s", rendered)
+	}
+}
+
+func TestFileRoleValidationUsesSelectedBoard(t *testing.T) {
+	const guide = "selected guidance\n"
+	for name, policy := range map[string]boardpolicy.Policy{"v4": rolePolicy(t), "v5": rolePolicyV5(t, guide)} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("TASKS_DIR", "other")
+			writeRoleFixture(t, root, "other/todo/002-other.md", "---\nid: TASK-2\ntitle: other\n---\n")
+			writeRoleFixture(t, root, "selected/AGENTS.md", guide)
+			writeRoleFixture(t, root, "selected/todo/001-selected.md", "---\nid: TASK-1\ntitle: selected\n---\n")
+			writeRoleFixture(t, root, "selected/unowned.txt", "unexpected\n")
+
+			got, _, err := validateAllWithPolicy(t.Context(), root, "selected", policy, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 2 || got[0].Path != "selected/todo/001-selected.md" ||
+				got[1].Path != "selected/unowned.txt" || len(got[1].Warnings) != 1 ||
+				got[1].Warnings[0].Field != "structure" {
+				t.Fatalf("selected board cards and structure disagree: %+v", got)
+			}
+		})
 	}
 }
