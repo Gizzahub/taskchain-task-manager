@@ -1,7 +1,10 @@
 package boardruntime
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -54,6 +57,76 @@ func receiptPolicies(t *testing.T) map[string]boardpolicy.Policy {
 		policies[name] = p
 	}
 	return policies
+}
+
+func TestMaintainAppliesReceiptForPlanBoard(t *testing.T) {
+	const authority = "maintenance authority\n"
+	const cardPath = "backlog/done/001-done.md"
+	card := doneCard("TASK-1")
+	for name, policy := range receiptPolicies(t) {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{
+				"ce-tasks.yaml": "task-maintenance:\n  policy-path: policy.md\n",
+				"policy.md":     authority,
+				cardPath:        card,
+			}
+			want, absent := "docs/board-maintenance-receipt.json", "backlog/.ce-maintenance-receipt.json"
+			if name == "legacy" {
+				want, absent = absent, want
+			} else {
+				// Model an existing digest-bound board without invoking policy activation.
+				raw, err := policy.Canonical()
+				if err != nil {
+					t.Fatal(err)
+				}
+				files["backlog/.task-manager-policy.json"] = string(raw)
+				files["backlog/.task-manager-transitions.json"] = fmt.Sprintf(
+					`{"schemaVersion":2,"policyDigest":"%x","records":[]}`, sha256.Sum256(raw))
+			}
+			root := cleanupRepo(t, files)
+			head, err := revParse(t.Context(), root, "HEAD")
+			if err != nil {
+				t.Fatal(err)
+			}
+			binding := MaintenanceBinding{Identity: "fixture", Version: "1", Path: "policy.md", Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(authority)))}
+			entries := []MaintenanceFile{
+				{Path: binding.Path, Kind: "reference", Digest: binding.Digest},
+				{Path: cardPath, Kind: "card", Digest: fmt.Sprintf("%x", sha256.Sum256([]byte(card)))},
+			}
+			cards := []MaintenanceCard{{Identity: "TASK-1", Path: cardPath, State: "done", Priority: "P2"}}
+			plan := MaintenancePlan{
+				Version: 1, Board: "backlog",
+				Repository: MaintenanceRepository{ID: "fixture", Branch: "source", Base: head},
+				Controller: binding, Policy: binding, Rule: binding, SourceSchema: binding, TargetSchema: binding,
+				Before: entries, After: entries, BeforeCards: cards, AfterCards: cards,
+			}
+			raw, err := json.Marshal(plan)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeCleanupFile(t, root, "plan.json", string(raw))
+			result, err := Maintain(t.Context(), root, MaintenanceRequest{PlanFile: filepath.Join(root, "plan.json"), Apply: true})
+			if errors.Is(err, ErrUnsupported) {
+				t.Skip(err)
+			}
+			if err != nil || !result.Committed || result.ReceiptPath != want || result.PlanDigest == "" {
+				t.Fatalf("apply: %+v, %v", result, err)
+			}
+			data, err := os.ReadFile(filepath.Join(root, want))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var receipt struct {
+				Plan string `json:"plan"`
+			}
+			if err := json.Unmarshal(data, &receipt); err != nil || receipt.Plan != result.PlanDigest {
+				t.Fatalf("receipt %q does not match plan %s: %v", data, result.PlanDigest, err)
+			}
+			if _, err := os.Lstat(filepath.Join(root, absent)); !os.IsNotExist(err) {
+				t.Fatalf("unexpected receipt at %s: %v", absent, err)
+			}
+		})
+	}
 }
 
 func TestMaintenanceExternalExchange(t *testing.T) {
