@@ -121,19 +121,26 @@ func (r *Inspection) diagnose(c *Card, obs ObservedCard, ids, keys map[string][]
 	add := func(code, evidence, next string) {
 		r.Findings = append(r.Findings, InspectionFinding{code, obs.Path, evidence, next})
 	}
-	if _, _, _, err := parseCanonicalDocument(string(c.Raw)); err != nil || obs.invalidMetadata {
+	_, _, _, parseErr := parseCanonicalDocument(string(c.Raw))
+	if parseErr != nil || obs.invalidMetadata {
 		add("invalid-frontmatter", "Card metadata could not be parsed", "Repair the metadata before interpreting the card.")
-		return
+		if parseErr != nil {
+			return
+		}
+		// Typed routing errors leave scalar identities readable. Only report
+		// collisions below, never infer work from the invalid metadata.
 	}
 	if id, err := cardid.Parse(c.ID); err != nil {
-		add("invalid-id", "Missing or invalid card identity", "Verify the original record before referencing it.")
+		if !obs.invalidMetadata {
+			add("invalid-id", "Missing or invalid card identity", "Verify the original record before referencing it.")
+		}
 	} else if len(ids[id.Key()]) > 1 {
 		add("duplicate-id", id.Key(), "Resolve the identity collision before selecting work.")
 	}
 	if matches := keys[c.Frontmatter["origin-key"]]; len(matches) > 1 {
 		add("duplicate-origin", fmt.Sprintf("%d cards share this origin", len(matches)), "Compare causes and archived records before registration.")
 	}
-	if obs.Archived || c.Status == StatusDone || c.Status == StatusCancelled {
+	if obs.invalidMetadata || obs.Archived || c.Status == StatusDone || c.Status == StatusCancelled {
 		return
 	}
 	if obs.Human && c.ExecTier != "" && c.ExecTier != "human" {

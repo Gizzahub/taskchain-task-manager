@@ -141,3 +141,48 @@ func TestBoardInspectionTypedHumanMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestBoardInspectionCollisionsWithInvalidRouting(t *testing.T) {
+	for _, tc := range []struct {
+		name, second string
+		invalid      int
+	}{
+		{"mixed", "false", 1},
+		{"both invalid", `"false"`, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv("TASKS_DIR", "tasks")
+			t.Setenv("TASKCHAIN_TRACKER", "local")
+			const first = "tasks/todo/001-a.md"
+			const second = "tasks/todo/001-b.md"
+			writeCardFile(t, first, "---\nid: TASK-001\norigin-key: shared\nneeds-human: \"true\"\ndepends-on: [TASK-99]\n---\n")
+			writeCardFile(t, second, "---\nid: TASK-1\norigin-key: shared\nneeds-human: "+tc.second+"\n---\n")
+			r := inspectCLI(t, "diagnose")
+			counts := map[string]int{}
+			for _, f := range r.Findings {
+				counts[f.Path+":"+f.Code]++
+			}
+			for _, path := range []string{first, second} {
+				if counts[path+":duplicate-id"] != 1 || counts[path+":duplicate-origin"] != 1 {
+					t.Fatalf("missing collision for %s: %+v", path, r.Findings)
+				}
+			}
+			if len(r.Findings) != 4+tc.invalid || counts[first+":invalid-frontmatter"] != 1 || counts[second+":invalid-frontmatter"] != tc.invalid-1 {
+				t.Fatalf("unexpected routing diagnostics: %+v", r.Findings)
+			}
+		})
+	}
+}
+
+func TestBoardInspectionBrokenMappingDoesNotSupplyIdentity(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TASKS_DIR", "tasks")
+	t.Setenv("TASKCHAIN_TRACKER", "local")
+	writeCardFile(t, "tasks/todo/001-a.md", "---\nid: TASK-1\norigin-key: shared\n---\n")
+	writeCardFile(t, "tasks/todo/001-b.md", "---\nid: TASK-1\norigin-key: shared\nneeds-human: [\n---\n")
+	r := inspectCLI(t, "diagnose")
+	if len(r.Findings) != 1 || r.Findings[0].Code != "invalid-frontmatter" {
+		t.Fatal(r.Findings)
+	}
+}
