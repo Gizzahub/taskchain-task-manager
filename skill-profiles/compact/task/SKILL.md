@@ -13,6 +13,10 @@ A report or plan never writes, claims work or authorizes execution.
 - For one board, read the requested cards through the declared owner's
   read-only lookup or the declared files. No workspace manifest is needed.
   Check supplied implementation revisions separately from the integration tip.
+- With Task Manager, use `task list --summary` for counts. Filter by status
+  (`--status pending`) or top-level directory (`--category todo`). A limited
+  recommendation is not a complete inventory. Check the selected tool's help
+  before using these flags with another board provider.
 - Look up cards across declared boards with [workspace](../../../skills/task-manager-workspace/SKILL.md).
   For a no-write request use workspace-context. A coordinated query takes a lock.
 - For board discovery, diagnosis, guided setup or improvement proposals, use

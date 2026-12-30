@@ -86,7 +86,11 @@ func parseTaskListArgs(args []string, out io.Writer) (listOpts, taskflow.ListFil
 			switch arg {
 			case "--status":
 				if !oneOf(value, "pending", "in-progress", "review", "blocked", "done", "cancelled") {
-					return opts, filter, fmt.Errorf("unknown --status value: %s (valid: pending, in-progress, review, blocked, done, cancelled)", value)
+					err := fmt.Errorf("unknown --status value: %s (valid: pending, in-progress, review, blocked, done, cancelled)", value)
+					if value == "todo" {
+						return opts, filter, fmt.Errorf("%w\nUse --status pending for pending cards or --category todo for a category named todo.", err)
+					}
+					return opts, filter, err
 				}
 				filter.Status = value
 			case "--priority":
@@ -109,7 +113,11 @@ func parseTaskListArgs(args []string, out io.Writer) (listOpts, taskflow.ListFil
 			}
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return opts, filter, fmt.Errorf("unknown flag: %s (valid: --status, --priority, --category, --kind, --state, --summary, --origin-key, --json, --help, -h)", arg)
+				err := fmt.Errorf("unknown flag: %s (valid: --status, --priority, --category, --kind, --state, --summary, --origin-key, --json, --help, -h)", arg)
+				if arg == "--limit" {
+					return opts, filter, fmt.Errorf("%w\nUse task list --summary for shorter output with counts for all matching cards. Use task recommend --limit N for up to N ranked recommendations.", err)
+				}
+				return opts, filter, err
 			}
 			return opts, filter, usagef("unexpected argument: %s", arg)
 		}
