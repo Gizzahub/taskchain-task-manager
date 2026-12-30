@@ -281,30 +281,30 @@ func ParseCard(tasksRel string, raw []byte) *Card {
 // body. A file with no closing fence has no frontmatter at all: guessing where
 // an unterminated block ends would read body prose as schema.
 func splitFrontmatter(raw []byte) ([]byte, string) {
-	text := string(raw)
-	rest, ok := strings.CutPrefix(text, "---\n")
-	if !ok {
-		if rest, ok = strings.CutPrefix(text, "---\r\n"); !ok {
-			return nil, text
-		}
+	fm, body, _, _ := documentParts(string(raw))
+	return fm, body
+}
+
+// documentParts keeps the board reader and validator on the same YAML block.
+// An indented separator is scalar content. The closing fence may end at EOF.
+func documentParts(text string) ([]byte, string, bool, error) {
+	first, rest, _ := strings.Cut(text, "\n")
+	if strings.TrimSpace(first) != "---" {
+		return nil, text, false, nil
 	}
-	offset := 0
-	for {
-		nl := strings.IndexByte(rest[offset:], '\n')
-		if nl < 0 {
-			return nil, text
+	for remaining := rest; ; {
+		line, body, more := strings.Cut(remaining, "\n")
+		if closingFence(line) {
+			return []byte(rest[:len(rest)-len(remaining)]), body, true, nil
 		}
-		lineEnd := offset + nl
-		if strings.TrimRight(rest[offset:lineEnd], "\r") == "---" {
-			bodyStart := lineEnd + 1
-			if bodyStart > len(rest) {
-				bodyStart = len(rest)
-			}
-			return []byte(rest[:offset]), rest[bodyStart:]
+		if !more {
+			return nil, text, true, errors.New("unterminated frontmatter")
 		}
-		offset = lineEnd + 1
+		remaining = body
 	}
 }
+
+func closingFence(line string) bool { return strings.TrimRight(line, " \t\r") == "---" }
 
 func scalarString(value any) string {
 	switch v := value.(type) {

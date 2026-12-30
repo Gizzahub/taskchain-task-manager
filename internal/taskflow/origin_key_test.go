@@ -113,3 +113,24 @@ func TestOriginKeyRejectsMalformedMatchingFrontmatterOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestOriginKeySharedFence(t *testing.T) {
+	for _, raw := range []string{
+		"---\nid: TASK-008\ndescription: |\n  ---\norigin-key: \"a/b\"\n---\n",
+		"---\nid: TASK-008\norigin-key: a/b\n---",
+		"---\r\nid: TASK-008\r\norigin-key: a/b\r\n---\r\n",
+	} {
+		root := t.TempDir()
+		if err := writeFileForTest(root, "tasks/todo/008-original.md", []byte(raw)); err != nil {
+			t.Fatal(err)
+		}
+		cards, err := FindOriginKey(root, "a/b")
+		if err != nil || len(cards) != 1 || cards[0].ID != "TASK-008" || cards[0].Frontmatter["origin-key"] != "a/b" {
+			t.Fatalf("lookup %q: %+v, %v", raw, cards, err)
+		}
+		got, err := Create(t.Context(), NewCardOptions{Root: root, Kind: "task", Title: "Replay", OriginKey: "a/b"})
+		if err != nil || !got.Existing || got.ID != "TASK-008" || got.Content != raw {
+			t.Fatalf("replay %q: %+v, %v", raw, got, err)
+		}
+	}
+}

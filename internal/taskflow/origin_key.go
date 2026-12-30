@@ -86,7 +86,7 @@ func FindOriginKey(root, key string) ([]*Card, error) {
 func carriesOriginKey(raw []byte, key string) bool {
 	lines := strings.Split(string(raw), "\n")
 	for _, line := range lines[1:] {
-		if strings.TrimSpace(line) == "---" {
+		if closingFence(line) {
 			break
 		}
 		name, value, ok := strings.Cut(line, ":")
@@ -121,7 +121,8 @@ func existingOriginCard(root, key, kind string) (*NewCardResult, error) {
 }
 
 // ValidateExistingCard checks a keyed result, including archival replays that
-// whole-board validation omits. Reading an existing card never runs bindings.
+// whole-board validation omits. A new request must preserve the same
+// criterion checks on a live card. Lookup and inspection never call this path.
 func ValidateExistingCard(ctx context.Context, root, path string) (ValidationResult, error) {
 	cards, err := ReadIntakeCards(root)
 	if err != nil {
@@ -129,7 +130,7 @@ func ValidateExistingCard(ctx context.Context, root, path string) (ValidationRes
 	}
 	for _, card := range cards {
 		if card.RepoRel() == path {
-			result := validateCard(ctx, root, tasksDirName(), card, buildCorpusIndex(root), &Citations{}, cardCheck{skipVacuousProbe: true})
+			result := validateCard(ctx, root, tasksDirName(), card, buildCorpusIndex(root), &Citations{}, cardCheck{skipVacuousProbe: storageDir(card.TasksRel) != ""})
 			results := []ValidationResult{result}
 			reportInvalidPlanMetadata(buildPlanMetadataCensus(cards), results)
 			return results[0], nil

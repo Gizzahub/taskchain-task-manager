@@ -95,21 +95,15 @@ func resolveCanonicalKind(path string, fields map[string]yaml.Node, result *Vali
 // the card), and a parsed block.
 
 func parseCanonicalDocument(content string) (map[string]yaml.Node, string, bool, error) {
-	lines := strings.Split(content, "\n")
-	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
-		return nil, content, false, nil
+	fm, body, found, err := documentParts(content)
+	if !found || err != nil {
+		return nil, body, found, err
 	}
-	for index := 1; index < len(lines); index++ {
-		if strings.TrimSpace(lines[index]) != "---" {
-			continue
-		}
-		fields := make(map[string]yaml.Node)
-		if err := yaml.Unmarshal([]byte(strings.Join(lines[1:index], "\n")), &fields); err != nil {
-			return nil, "", true, err
-		}
-		return fields, strings.Join(lines[index+1:], "\n"), true, nil
+	fields := make(map[string]yaml.Node)
+	if err := yaml.Unmarshal(fm, &fields); err != nil {
+		return nil, "", true, err
 	}
-	return nil, "", true, fmt.Errorf("unterminated frontmatter")
+	return fields, body, true, nil
 }
 
 // scalarField reads a scalar frontmatter value; ok is false only for an

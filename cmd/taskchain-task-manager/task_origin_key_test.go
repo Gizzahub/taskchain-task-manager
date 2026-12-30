@@ -82,3 +82,22 @@ func TestTaskNewOriginKeyJSONAndReplay(t *testing.T) {
 		t.Fatalf("replay: %d %q %q", code, out, diag)
 	}
 }
+
+func TestTaskNewOriginKeyReplayKeepsValidation(t *testing.T) {
+	t.Chdir(t.TempDir())
+	initGitRepo(t)
+	if err := os.Mkdir("tasks", 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, existing := range []bool{false, true} {
+		code, out, diag := runTaskOut(t, "new", "task", "--title", "Once", "--origin-key", "a/b", "--criterion", "Ready | verify: `test -d .`", "--json")
+		var got struct {
+			Existing bool
+			Valid    bool
+			Errors   []string
+		}
+		if err := json.Unmarshal([]byte(out), &got); err != nil || code != 1 || got.Existing != existing || got.Valid || !strings.Contains(strings.Join(got.Errors, " "), "Criterion already passes") {
+			t.Fatalf("existing=%v: %d %s %s", existing, code, out, diag)
+		}
+	}
+}
