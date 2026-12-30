@@ -186,3 +186,22 @@ func TestBoardInspectionBrokenMappingDoesNotSupplyIdentity(t *testing.T) {
 		t.Fatal(r.Findings)
 	}
 }
+
+func TestBoardInspectionHelpExplainsUnscannedCoverage(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TASKCHAIN_TRACKER", "local")
+	t.Setenv("TASKS_DIR", "/invalid")
+	for _, mode := range []string{"discover", "diagnose"} {
+		for _, flag := range []string{"--help", "-h"} {
+			var out, diag bytes.Buffer
+			if code := runTask([]string{mode, flag}, &out, &diag); code != 0 || diag.Len() != 0 {
+				t.Fatalf("%s %s: exit %d: %s", mode, flag, code, diag.String())
+			}
+			for _, want := range []string{"task " + mode, "TASKCHAIN_TRACKER", "Only local reads cards", "coverage=not-scanned", "no board count"} {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("%s %s: missing %q in %q", mode, flag, want, out.String())
+				}
+			}
+		}
+	}
+}
