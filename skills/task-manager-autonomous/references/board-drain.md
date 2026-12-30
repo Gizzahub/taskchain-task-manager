@@ -88,7 +88,8 @@ A repair or a revert needs the same required checks and review before integratio
 
 Only whole-run stops are reported while the run is active. At the end give:
 
-- **Completed**: card, integration commit and check evidence.
+- **Completed**: card, integration commit and check evidence. State what changed
+  in this run. A status lookup or repeated note does not deliver a pending card.
 - **Incomplete**: card, criteria met, criteria left and the reason (failed,
   waiting on a prerequisite, budget spent or not run).
 - **Decisions**: question, options, recommendation with grounds, affected

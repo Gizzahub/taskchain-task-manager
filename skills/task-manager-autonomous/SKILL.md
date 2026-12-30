@@ -49,7 +49,13 @@ the missing host decision. Ordinary goal planning grants no queue authority.
    procedure is missing or inconsistent. Inspect
    the runtime status, current source and remote target, candidate and receipts.
    A stale claim still belongs to its owner. Never start a second writer.
-3. Reconcile interrupted operations before selecting any new delivery.
+3. Recheck required review and CI status even when the commit is unchanged.
+   Compare current evidence with the last confirmed state. Investigate changes,
+   gaps and conflicts, including expired evidence. Reuse results only where
+   still valid under the required checks. If a wait is unchanged, retain its
+   owner and resume condition without repeating the investigation or rewriting
+   the same note.
+4. Reconcile interrupted operations before selecting any new delivery.
 
 | Observed state | Next action |
 |---|---|
@@ -61,7 +67,10 @@ the missing host decision. Ordinary goal planning grants no queue authority.
 
 ## Repeat while the evaluation says continue
 
-1. Refresh affected findings and the dependency order. Select the first
+1. Refresh affected findings and the dependency order. Where available, use
+   `taskchain-task-manager task board --work` to inspect `ready-to-resume`
+   candidates first. Confirm the actual event with its provider. This view
+   neither authorizes execution nor covers non-task items. Select the first
    eligible unit with a concrete remaining gap. Respect live board blocks,
    reserved work and host limits. If there is no plan, derive a bounded
    proposal from in-scope findings and use only the authorized portion.
@@ -87,6 +96,9 @@ the missing host decision. Ordinary goal planning grants no queue authority.
 5. Report the decision, completed outcomes, delivery references, check results,
    remaining allowance and unresolved conditions. On stop, include the last
    confirmed step and the next safe observation for each unfinished run.
+   Distinguish implementation, integration and verified closure from status
+   lookups and record maintenance. Count the latter as completed work only
+   when they are requested outcomes.
 
 ## Synthetic restart case
 
