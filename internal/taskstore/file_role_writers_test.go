@@ -265,7 +265,7 @@ func TestFileRoleContextReplayAfterBoardDrift(t *testing.T) {
 func TestFileRoleBundleResumeAfterBoardDrift(t *testing.T) {
 	t.Parallel()
 	for _, version := range []int{4, 5} {
-		for _, phase := range []string{"after-pending-journal", "after-card-0", "after-batch"} {
+		for _, phase := range []string{"after-pending-journal", "after-local-reservation", "after-card-0", "after-card-1", "after-batch"} {
 			t.Run(string(rune('0'+version))+"/"+phase, func(t *testing.T) {
 				dir := configuredFixture(t)
 				raw := publicationRequest(t, dir)
@@ -635,6 +635,86 @@ func TestFileRoleGuardedReviewRecovery(t *testing.T) {
 				}
 				if got, err := os.ReadFile(filepath.Join(dir, "unassigned.txt")); err != nil || string(got) != stray {
 					t.Fatalf("unassigned file: %q, %v", got, err)
+				}
+			})
+		}
+	}
+}
+
+func TestFileRoleSharedBundleRecovery(t *testing.T) {
+	t.Parallel()
+	for _, version := range []int{4, 5} {
+		for _, phase := range []string{
+			"after-empty-journal", "after-local-protocol", "after-common-protocol",
+			"after-shared-reservation", "after-completed-receipt", "after-common-clear",
+		} {
+			t.Run(fmt.Sprintf("v%d/%s", version, phase), func(t *testing.T) {
+				dir, peer := sharedWriterRoleFixture(t, writerRolePolicy(t, version))
+				raw := publicationRequest(t, dir)
+				s, release, err := acquireShared(dir, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				common := filepath.Join(s.root.Name(), sharedStateFile)
+				if err := release(); err != nil {
+					t.Fatal(err)
+				}
+				peerBefore := boardBytes(t, peer)
+				if _, err := publishBundleWithStep(dir, raw, BundleOptions{Adopt: true}, repairStopAt(phase)); err == nil || !strings.Contains(err.Error(), "stop at "+phase) {
+					t.Fatalf("did not reach %s: %v", phase, err)
+				}
+				discoveryFile(t, dir, "unexpected.bin", "external\r\n")
+				before := boardBytes(t, dir)
+				state := sharedRepairState(t, common)
+				pending := phase == "after-shared-reservation"
+				completed := phase == "after-completed-receipt" || phase == "after-common-clear"
+				if (state.PendingBundle != nil) != (pending || phase == "after-completed-receipt") {
+					t.Fatalf("unexpected shared pending marker: %+v", state.PendingBundle)
+				}
+
+				// A protocol marker alone does not authorize replay. Once the
+				// request is recorded, only its immutable content may finish it.
+				opts := BundleOptions{Adopt: !pending && !completed, Resume: pending}
+				if opts.Adopt {
+					if _, err := PublishBundle(dir, raw, BundleOptions{Resume: true}); err == nil || !strings.Contains(err.Error(), "no recorded transaction") {
+						t.Fatalf("adoption mistaken for a recorded request: %v", err)
+					}
+					if _, err := PublishBundle(dir, raw, opts); err == nil || !strings.Contains(err.Error(), "file-role admission") {
+						t.Fatalf("fresh request bypassed admission: %v", err)
+					}
+				} else {
+					changed := bytes.Replace(raw, []byte(`"First"`), []byte(`"Changed"`), 1)
+					if _, err := PublishBundle(dir, changed, opts); err == nil || !strings.Contains(err.Error(), "different immutable content") {
+						t.Fatalf("changed request: %v", err)
+					}
+				}
+				if !reflect.DeepEqual(before, boardBytes(t, dir)) || !reflect.DeepEqual(state, sharedRepairState(t, common)) {
+					t.Fatal("refusal modified local or common state")
+				}
+				if opts.Adopt {
+					if err := os.Remove(filepath.Join(dir, "unexpected.bin")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				got, err := PublishBundle(dir, raw, opts)
+				if err != nil || got.Status != "completed" || got.Replayed == opts.Adopt || len(got.Tasks) != 2 ||
+					got.Tasks[0].ID != "TASK-2" || got.Tasks[1].ID != "TASK-3" {
+					t.Fatalf("exact request: %+v, %v", got, err)
+				}
+				after := boardBytes(t, dir)
+				if completed && !reflect.DeepEqual(before, after) {
+					t.Fatal("receipt replay rewrote the local board")
+				}
+				if !opts.Adopt && after["unexpected.bin"] != before["unexpected.bin"] {
+					t.Fatal("recovery modified external bytes")
+				}
+				if !reflect.DeepEqual(peerBefore, boardBytes(t, peer)) {
+					t.Fatal("publication changed the peer board")
+				}
+				final := sharedRepairState(t, common)
+				if final.PendingBundle != nil || !reflect.DeepEqual(state.Policy, final.Policy) ||
+					!slices.Contains(final.Reserved, "TASK-2") || !slices.Contains(final.Reserved, "TASK-3") {
+					t.Fatal("incomplete shared cleanup, policy change or missing reservation")
 				}
 			})
 		}
