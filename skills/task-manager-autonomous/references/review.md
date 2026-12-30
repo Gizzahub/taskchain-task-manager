@@ -28,8 +28,13 @@ The host records the actual reviewer, subject, verdict and time. When the
 writer requires a local digest, run `taskchain-task-manager task review-receipt CARD_PATH`
 from the repository root. Use the matched candidate's `path` from the
 `review-run` JSON, including the board directory. A card ID can select a
-candidate but cannot locate its file for this command. If the path no longer
-exists, recheck the card's identity and zone before recording anything.
+candidate but cannot locate its file for this command.
+
+Immediately before recording a verdict, compare the card's identity, path,
+board zone and contents with the revision you reviewed, even if the path
+is unchanged. If the file is missing or anything differs, stop without
+recording the verdict.
+
 The receipt contains the canonical card digest and tool identity. It does
 not perform a review or establish delivery. Use [disposition](disposition.md) only for separately requested
 recovery or finalization.
