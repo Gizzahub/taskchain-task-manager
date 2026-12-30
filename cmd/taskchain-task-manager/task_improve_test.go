@@ -117,6 +117,32 @@ func TestImproveApprovedTransition(t *testing.T) {
 		t.Fatalf("wrong result %s %v", applied, err)
 	}
 	call("improve", args, 1)
+	original := []string{"recover", "--dir", "tasks", "--id", "TASK-1", "--owner", "worker", "--request-id", strings.Repeat("b", 32), "--from", "doing", "--to", "review", "--json", "--token-stdin"}
+	beforeRecovery := improveSnapshot(t)
+	for _, tc := range []struct {
+		args  []string
+		input string
+		want  int
+	}{
+		{append(original, "--token", token), token, 2},
+		{original, token + "extra", 2},
+		{original, token + "\n", 0},
+	} {
+		var out, diag bytes.Buffer
+		got := runTransition(tc.args, strings.NewReader(tc.input), &out, &diag)
+		if got != tc.want || strings.Contains(out.String()+diag.String(), token) {
+			t.Fatalf("recover exit %d, want %d", got, tc.want)
+		}
+		if got == 0 {
+			var result taskstore.TransitionResult
+			if err := json.Unmarshal(out.Bytes(), &result); err != nil || result.RequestID != strings.Repeat("b", 32) || result.Path != "review/001-example.md" || result.Status != "completed" {
+				t.Fatalf("unexpected recovery: %+v %v", result, err)
+			}
+		}
+		if !reflect.DeepEqual(beforeRecovery, improveSnapshot(t)) {
+			t.Fatal("recovery replayed a completed transition")
+		}
+	}
 	if again := improvePlan(t); again.Batch != nil {
 		t.Fatal("reviewed item still proposed")
 	}

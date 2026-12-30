@@ -50,12 +50,11 @@ func taskImprove(mode string, args []string, in io.Reader, out, diag io.Writer) 
 			fmt.Fprint(diag, improveHelp)
 			return 2
 		}
-		raw, err := io.ReadAll(io.LimitReader(in, 35))
-		if err != nil || len(raw) > 34 {
-			fmt.Fprintln(diag, "expected one claim token on stdin")
+		token, err := readClaimInput(in)
+		if err != nil {
+			fmt.Fprintln(diag, err)
 			return 2
 		}
-		token := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
 		result, err := taskflow.ApplyReview(".", "local", taskflow.ProductWriter, opts["--id"], opts["--approve"], opts["--owner"], token, opts["--request-id"])
 		if err != nil {
 			fmt.Fprintln(diag, "improve:", err, "Check the original request before retrying.")

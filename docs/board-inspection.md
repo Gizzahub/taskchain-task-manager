@@ -92,5 +92,7 @@ taskchain-task-manager task improve --tracker local --writer taskchain-task-mana
 현재 작업 공간에서 제안을 재계산하고 작성기 잠금 안에서 원본, 경로와 정책을 다시
 대조한다. 기존 전환 절차로 `doing`에서 `review`로 옮기며 확인란을 보존한다.
 이미 적용한 항목은 다시 제안하지 않는다. 거절 또는 결과 전달 실패(종료 3) 시 원래 요청
-기록부터 확인한다. 기록된 요청은 같은 인자와 요청 ID로 기존 `recover`를 사용한다.
+기록부터 확인한다. 기록된 요청은 제품 최상위 `recover`에 기존 보드의 `--dir`,
+같은 `--id`, `--owner`, `--request-id`와 `--from doing --to review --json --token-stdin`을
+지정한다. 원래 점유 토큰은 같은 비공개 표준 입력으로만 전달한다. `--token`과 함께 쓸 수 없다.
 새 요청으로 재시도하지 않는다.

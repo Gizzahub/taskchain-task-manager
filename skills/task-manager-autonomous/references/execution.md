@@ -114,6 +114,8 @@ Use `taskchain-task-manager task improve --apply` with explicit
 Never include it in prompts, logs, reports, or arguments. Stop on stale
 inputs. Inspect the original request after any uncertain result. Use the
 existing transition recovery procedure for a recorded request with its
-original identity, source doing and destination review. Never replay a
+original board in `--dir`, original `--id`, `--owner`, `--request-id` and
+`--from doing --to review --json --token-stdin`. Use the same private input
+as for apply. Never combine the two token flags. Never replay a
 write with a new request ID. A review transition neither verifies the
 implementation nor finalizes or releases the claim.

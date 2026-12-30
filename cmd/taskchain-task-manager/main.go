@@ -104,7 +104,7 @@ func run(args []string, out, errOut io.Writer) int {
 		return runPlanProgress(args, out, errOut)
 	}
 	if len(args) > 0 && (args[0] == "transition" || args[0] == "recover") {
-		return runTransition(args, out, errOut)
+		return runTransition(args, os.Stdin, out, errOut)
 	}
 	if len(args) > 0 && (args[0] == "claim" || args[0] == "release") {
 		return runClaim(args, out, errOut)
@@ -145,6 +145,7 @@ func run(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(out, "       taskchain-task-manager claim --resume --dir <board> --id TASK-N --owner <owner> --token <32 lowercase hex> --json")
 		fmt.Fprintln(out, "       taskchain-task-manager "+planProgressUsage)
 		fmt.Fprintln(out, "       taskchain-task-manager <transition|recover> --dir <board> --id TASK-N --owner <owner> --token <claim token> --request-id <32 lowercase hex> --from <zone> --to <zone> --json")
+		fmt.Fprintln(out, "       recover also accepts --token-stdin instead of --token <claim token>")
 		fmt.Fprintln(out, "       taskchain-task-manager repair-status --dir <board> --id TASK-N --path <card> --owner <owner> [--token <claim token>] --request-id <32 lowercase hex> --expected-sha256 <64 lowercase hex> [--adopt | --resume] --json")
 		fmt.Fprintln(out, "       taskchain-task-manager", relocationUsage)
 		fmt.Fprintln(out, "       taskchain-task-manager", archiveUsage)
