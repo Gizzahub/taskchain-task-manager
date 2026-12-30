@@ -59,6 +59,33 @@ func TestWorkViewCLI(t *testing.T) {
 	assertSameFiles(t, before, worktreeFiles(t))
 }
 
+func TestWorkViewSessionHelp(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TASKS_DIR", "../invalid")
+	for _, flag := range []string{"--help", "-h"} {
+		code, out, diag := runTaskOut(t, "work", "session", flag)
+		if code != 0 || diag != "" {
+			t.Fatalf("%s: exit %d, stderr %q", flag, code, diag)
+		}
+		for _, want := range []string{
+			"task work session [--json]",
+			"An empty result", "Open cards may still exist",
+			"task discover --tracker unknown --json",
+			"task board --work --json",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: missing %q in %q", flag, want, out)
+			}
+		}
+	}
+	for _, args := range [][]string{{"--wrong"}, {"--help", "--json"}, {"-h", "extra"}} {
+		code, out, diag := runTaskOut(t, append([]string{"work", "session"}, args...)...)
+		if code != 2 || out != "" || !strings.Contains(diag, "usage:") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out, diag)
+		}
+	}
+}
+
 func TestWorkViewEmptySession(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

@@ -24,6 +24,15 @@ Forget removes only the specified local wait. No action submits CI, changes
 a card or grants permission to resume. See docs/work-view.md.
 `
 
+const workSessionHelp = `Usage: taskchain-task-manager task work session [--json]
+
+Show items that need attention. Use --json for details.
+An empty result means no items to show in this session. Open cards may still exist.
+
+Inspect tracker signals (no scan): taskchain-task-manager task discover --tracker unknown --json
+List open local cards:             taskchain-task-manager task board --work --json
+`
+
 func taskWork(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 {
 		return usagef("%s", workHelp)
@@ -33,6 +42,10 @@ func taskWork(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if args[0] == "session" {
+		if len(args) == 2 && (args[1] == "--help" || args[1] == "-h") {
+			_, err := io.WriteString(out, workSessionHelp)
+			return err
+		}
 		if len(args) > 2 || (len(args) == 2 && args[1] != "--json") {
 			return usagef("usage: taskchain-task-manager task work session [--json]")
 		}
