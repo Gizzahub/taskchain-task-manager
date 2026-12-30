@@ -172,3 +172,80 @@ func checkFileRolePendingRecovery(t *testing.T, version int) {
 		}
 	}
 }
+
+func TestFileRoleClaimReleaseAfterBoardDrift(t *testing.T) {
+	t.Parallel()
+	for _, version := range []int{4, 5} {
+		t.Run(string(rune('0'+version)), func(t *testing.T) {
+			dir := claimBoard(t)
+			bindWriterRoleFixture(t, dir, writerRolePolicy(t, version))
+			req := ClaimRequest{ID: "TASK-1", Owner: "worker", Token: testToken}
+			held, err := Claim(dir, req)
+			if err != nil || held.Status != "held" {
+				t.Fatalf("initial claim = %+v, %v", held, err)
+			}
+			discoveryFile(t, dir, "unexpected.bin", "external\r\n")
+			before := boardBytes(t, dir)
+			if got, err := Claim(dir, req); err != nil || got != held {
+				t.Fatalf("held replay = %+v, %v", got, err)
+			}
+			other := req
+			other.Owner = "other"
+			if _, err := Release(dir, other); err == nil {
+				t.Fatal("released another owner's claim")
+			}
+			fresh := req
+			fresh.Token = strings.Repeat("b", 32)
+			if _, err := Release(dir, fresh); err == nil {
+				t.Fatal("released a claim with a different token")
+			}
+			if !reflect.DeepEqual(before, boardBytes(t, dir)) {
+				t.Fatal("replay or refused release changed the board")
+			}
+
+			released, err := Release(dir, req)
+			if err != nil || released.Status != "released" {
+				t.Fatalf("exact release = %+v, %v", released, err)
+			}
+			after := boardBytes(t, dir)
+			before[claimsFile] = after[claimsFile]
+			if !reflect.DeepEqual(before, after) {
+				t.Fatal("release changed more than the claim ledger")
+			}
+			if got, err := Release(dir, req); err != nil || got != released {
+				t.Fatalf("release replay = %+v, %v", got, err)
+			}
+			if _, err := Claim(dir, fresh); err == nil || !strings.Contains(err.Error(), "file-role admission") || !strings.Contains(err.Error(), "unexpected.bin") {
+				t.Fatalf("fresh claim must recheck the board: %v", err)
+			}
+			if !reflect.DeepEqual(after, boardBytes(t, dir)) {
+				t.Fatal("release replay or rejected reservation changed the board")
+			}
+		})
+	}
+}
+
+func TestFileRoleContextReplayAfterBoardDrift(t *testing.T) {
+	t.Parallel()
+	for _, version := range []int{4, 5} {
+		t.Run(string(rune('0'+version)), func(t *testing.T) {
+			dir := claimBoard(t)
+			bindWriterRoleFixture(t, dir, writerRolePolicy(t, version))
+			if _, err := RegisterContext(dir, []byte(testContextIntent)); err != nil {
+				t.Fatal(err)
+			}
+			discoveryFile(t, dir, "unexpected.bin", "external\r\n")
+			before := boardBytes(t, dir)
+			if got, err := RegisterContext(dir, []byte(testContextIntent)); err != nil || got.Status != "unchanged" {
+				t.Fatalf("immutable context replay = %+v, %v", got, err)
+			}
+			next := strings.Replace(testContextIntent, `"revision":1`, `"revision":2`, 1)
+			if _, err := RegisterContext(dir, []byte(next)); err == nil || !strings.Contains(err.Error(), "file-role admission") || !strings.Contains(err.Error(), "unexpected.bin") {
+				t.Fatalf("new revision must recheck the board: %v", err)
+			}
+			if !reflect.DeepEqual(before, boardBytes(t, dir)) {
+				t.Fatal("context replay or rejected revision changed the board")
+			}
+		})
+	}
+}
