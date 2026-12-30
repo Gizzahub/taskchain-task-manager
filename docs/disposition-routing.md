@@ -1,5 +1,25 @@
 # 큐의 실행 경로 분류
 
+## 새 작업 접수
+
+제품 작성기로 등록할 때 [남은 행동 분류표](../skills/task-manager-intake/references/classification.md)를
+따릅니다. 예를 들어 관측 도구를 구현하는 작업은 다음처럼 등록합니다.
+
+```sh
+taskchain-task-manager task new task --title "Build latency monitor" --next-action work --json
+```
+
+`--next-action work`는 구현·조사·수정에 사용합니다. `--agent human`과 함께 쓸 수 없습니다.
+사람이 결과만 확인한다면 기존 작업의 완료 기준에 `verify: human`을 둡니다.
+`monitor`, `drill`, `human`, `verification`, `decision`, `wait`는 카드 종류와 관계없이
+ID 예약 전에 종료 코드 2로 거절하고 표준 오류로 담당 경로를 안내합니다.
+외부 도구에 전송하거나 관측·훈련을 시작하지 않습니다. 분류값은 카드에 저장하지 않습니다.
+
+스킬은 접수할 때 분류값을 전달합니다. 기존 CLI 호출에서 옵션을 생략하면 기존 동작을
+유지합니다. 제목으로 분류하지 않으며 이 옵션은 다른 작성기나 기존 카드의 승격에 적용되지 않습니다.
+
+## 준비된 카드의 실행 경로
+
 `queue`는 준비된 작업 카드와 P0 issue를 읽어 실행 경로를 표시합니다. 카드를
 이동·완료 처리하거나 카드 본문의 명령을 실행하지 않습니다. 반환된 경로와
 `needsHuman`은 서로 다른 질문에 답합니다. 경로는 어떤 종류의 후속 처리인지,

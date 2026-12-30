@@ -266,6 +266,16 @@ func parseTaskNewArgs(args []string, out io.Writer) (taskflow.NewCardOptions, bo
 			return opts, false, nil
 		case arg == "--json":
 			asJSON = true
+		case arg == "--next-action":
+			if opts.NextAction != "" {
+				return opts, false, usagef("--next-action may be supplied only once")
+			}
+			value, err := flagValue(args, i)
+			if err != nil || value == "" || strings.HasPrefix(value, "--") {
+				return opts, false, usagef("--next-action needs a value")
+			}
+			opts.NextAction = value
+			i++
 		case arg == "--origin-key":
 			if opts.OriginKey != "" {
 				return opts, false, usagef("--origin-key may be supplied only once")

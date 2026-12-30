@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Gizzahub/taskchain-task-manager/internal/card"
 	"github.com/Gizzahub/taskchain-task-manager/internal/cardid"
 )
 
@@ -42,6 +43,8 @@ type NewCardOptions struct {
 	ExecTier  string
 	Agent     string
 	OriginKey string
+	// NextAction is an intake decision, never persisted as card metadata.
+	NextAction string
 	// Created is the YYYY-MM-DD stamp; the caller supplies it so the creator
 	// stays deterministic.
 	Created string
@@ -65,11 +68,44 @@ type NewCardResult struct {
 	Existing bool
 }
 
+// checkNextAction runs before lookup or reservation, including for keyed retries.
+// Classify the requested outcome at intake, never by searching the title.
+func checkNextAction(opts NewCardOptions) error {
+	var destination string
+	switch opts.NextAction {
+	case "":
+		return nil // Unclassified callers retain their existing creation contract.
+	case "work":
+		if card.HumanAssignment(opts.Agent, opts.ExecTier) {
+			return fmt.Errorf("%w: --next-action work conflicts with a human assignment", ErrNewCardInput)
+		}
+		return nil
+	case "monitor":
+		destination = "the monitor owner and observation window"
+	case "drill":
+		destination = "the drill owner and runbook"
+	case "human":
+		destination = "the responsible person or manual lane"
+	case "verification":
+		destination = "the existing work's verification checklist"
+	case "decision":
+		destination = "the decision owner"
+	case "wait":
+		destination = "the original request and its resume condition"
+	default:
+		return fmt.Errorf("%w: --next-action expects work, monitor, drill, human, verification, decision or wait", ErrNewCardInput)
+	}
+	return fmt.Errorf("%w: --next-action %s cannot create a card; use %s", ErrNewCardInput, opts.NextAction, destination)
+}
+
 // Create writes the card and returns where it went. It refuses before touching
 // the filesystem when the request cannot yield a card the board would see --
 // and the reservation ledger is part of that filesystem, which is why the id
 // is taken after every input refusal rather than before.
 func Create(ctx context.Context, opts NewCardOptions) (*NewCardResult, error) {
+	if err := checkNextAction(opts); err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(opts.Title) == "" {
 		return nil, fmt.Errorf("%w: --title is required", ErrNewCardInput)
 	}

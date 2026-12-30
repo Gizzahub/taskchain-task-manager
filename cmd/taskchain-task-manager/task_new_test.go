@@ -157,3 +157,65 @@ func TestTaskNewUsageAndInputRefusals(t *testing.T) {
 		})
 	}
 }
+
+func TestIntakeRefusesNonWorkBeforeReservation(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TASKS_DIR", "tasks")
+	initGitRepo(t)
+	for _, tc := range []struct {
+		kind, action, destination string
+	}{
+		{"task", "monitor", "monitor owner"},
+		{"issue", "drill", "runbook"},
+		{"plan", "human", "responsible person"},
+		{"task", "verification", "checklist"},
+		{"backlog", "decision", "decision owner"},
+		{"task", "wait", "original request"},
+	} {
+		code, out, diag := runTaskOut(t, "new", tc.kind, "--title", "Follow up", "--next-action", tc.action, "--origin-key", "service/status", "--json")
+		if code != 2 || out != "" || !strings.Contains(diag, tc.destination) {
+			t.Fatalf("%s: %d %q %q", tc.action, code, out, diag)
+		}
+	}
+	for _, flags := range [][]string{
+		{}, {""}, {"unknown"}, {"--json"}, {"work", "--next-action", "wait"},
+		{"wait", "--next-action", "work"}, {"work", "--agent", " Human "},
+		{"work", "--exec-tier", "human"},
+	} {
+		args := append([]string{"new", "task", "--title", "Example", "--next-action"}, flags...)
+		if code, out, diag := runTaskOut(t, args...); code != 2 || out != "" || !strings.Contains(diag, "--next-action") {
+			t.Fatalf("%q: %d %q %q", flags, code, out, diag)
+		}
+	}
+	for _, path := range []string{"tasks", ".git/ce/card-id-reservations"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("refusal touched %s: %v", path, err)
+		}
+	}
+}
+
+func TestIntakeRefusesWaitEvenOnExistingWork(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TASKS_DIR", "tasks")
+	if err := os.Mkdir("tasks", 0755); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"new", "task", "--title", "Build monitor", "--origin-key", "alarm/ui", "--criterion", "Check output | verify: human — operator"}
+	if code, _, diag := runTaskOut(t, append(args, "--next-action", "work")...); code != 0 {
+		t.Fatal(code, diag)
+	}
+	path := "tasks/todo/001-build-monitor.md"
+	before, err := os.ReadFile(path)
+	if err != nil || bytes.Contains(before, []byte("next-action")) {
+		t.Fatal(err, string(before))
+	}
+	if code, out, diag := runTaskOut(t, append(args, "--next-action", "wait")...); code != 2 || out != "" || !strings.Contains(diag, "original request") {
+		t.Fatal(code, out, diag)
+	}
+	if code, out, diag := runTaskOut(t, args...); code != 0 || !strings.Contains(out, "Exists") {
+		t.Fatal(code, out, diag)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Fatal(err, string(after))
+	}
+}
