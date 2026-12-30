@@ -130,6 +130,15 @@ func Init(dir string) (err error) {
 	if err := shared.verifyBoard(r); err != nil {
 		return err
 	}
+	policy, err := policyForBoard(r)
+	if err != nil {
+		return err
+	}
+	if !created {
+		if err := admitBoardFiles(r, policy); err != nil {
+			return err
+		}
+	}
 	if err := shared.publish(ledger); err != nil {
 		return err
 	}
@@ -137,10 +146,6 @@ func Init(dir string) (err error) {
 		if err := publishIDs(r, ledger, initial); err != nil {
 			return err
 		}
-	}
-	policy, err := policyForBoard(r)
-	if err != nil {
-		return err
 	}
 	initialZone := policy.InitialZone()
 	info, err := r.Lstat(initialZone)

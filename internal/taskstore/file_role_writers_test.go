@@ -3,6 +3,7 @@ package taskstore
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -379,6 +380,89 @@ func TestFileRoleArchiveAdmissionAndRecovery(t *testing.T) {
 					t.Fatalf("completed replay=%+v err=%v", replay, err)
 				}
 			})
+		}
+	}
+}
+
+func TestFileRoleLedgerWriters(t *testing.T) {
+	t.Parallel()
+	for _, version := range []int{4, 5} {
+		for _, operation := range []string{"reserve", "init"} {
+			for _, scope := range []string{"local", "shared"} {
+				t.Run(fmt.Sprintf("v%d/%s/%s", version, operation, scope), func(t *testing.T) {
+					var dir, peer, common string
+					if scope == "shared" {
+						_, dir, peer = sharedFixture(t)
+						for _, board := range []string{dir, peer} {
+							bindWriterRoleFixture(t, board, writerRolePolicy(t, version))
+						}
+						if _, err := EnableShared(dir, false); err != nil {
+							t.Fatal(err)
+						}
+						s, release, err := acquireShared(dir, true)
+						if err != nil {
+							t.Fatal(err)
+						}
+						common = filepath.Join(s.root.Name(), sharedStateFile)
+						if err := release(); err != nil {
+							t.Fatal(err)
+						}
+						if operation == "init" {
+							// Make a refresh of the local ledger observable.
+							if _, err := ReserveIDs(peer, []string{"TASK-9"}, false); err != nil {
+								t.Fatal(err)
+							}
+						}
+					} else {
+						dir = filepath.Join(t.TempDir(), "tasks")
+						if err := Init(dir); err != nil {
+							t.Fatal(err)
+						}
+						bindWriterRoleFixture(t, dir, writerRolePolicy(t, version))
+						if operation == "init" {
+							if err := os.Remove(filepath.Join(dir, "todo")); err != nil {
+								t.Fatal(err)
+							}
+						}
+					}
+					run := func() error {
+						if operation == "init" {
+							return Init(dir)
+						}
+						_, err := ReserveIDs(dir, []string{"TASK-9"}, false)
+						return err
+					}
+					snapshot := func() []any {
+						state := []any{boardBytes(t, dir)}
+						if common != "" {
+							raw, err := os.ReadFile(common)
+							if err != nil {
+								t.Fatal(err)
+							}
+							state = append(state, boardBytes(t, peer), raw)
+						}
+						return state
+					}
+					discoveryFile(t, dir, "unexpected.bin", "external\r\n")
+					before := snapshot()
+					if err := run(); err == nil || !strings.Contains(err.Error(), "file-role admission") || !strings.Contains(err.Error(), "unexpected.bin") {
+						t.Errorf("expected refusal for unexpected.bin, got %v", err)
+					}
+					if !reflect.DeepEqual(before, snapshot()) {
+						t.Fatal("refused operation changed board or shared state")
+					}
+					if err := os.Remove(filepath.Join(dir, "unexpected.bin")); err != nil {
+						t.Fatal(err)
+					}
+					before = snapshot()
+					if err := run(); err != nil {
+						t.Fatal(err)
+					}
+					if reflect.DeepEqual(before, snapshot()) {
+						t.Fatal("clean retry did not publish")
+					}
+				})
+			}
 		}
 	}
 }
