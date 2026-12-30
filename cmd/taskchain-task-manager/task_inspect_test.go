@@ -197,10 +197,17 @@ func TestBoardInspectionHelpExplainsUnscannedCoverage(t *testing.T) {
 			if code := runTask([]string{mode, flag}, &out, &diag); code != 0 || diag.Len() != 0 {
 				t.Fatalf("%s %s: exit %d: %s", mode, flag, code, diag.String())
 			}
-			for _, want := range []string{"task " + mode, "TASKCHAIN_TRACKER", "Only local reads cards", "coverage=not-scanned", "no board count"} {
+			for _, want := range []string{
+				"task " + mode, "Read-only", "--tracker, then TASKCHAIN_TRACKER, then unknown",
+				"top-level names only", "Only local reads cards", "archived cards",
+				"coverage=not-scanned", "no board count",
+			} {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("%s %s: missing %q in %q", mode, flag, want, out.String())
 				}
+			}
+			if strings.Contains(out.String(), "missing dependency") != (mode == "diagnose") {
+				t.Errorf("%s %s: unexpected diagnostic guidance in %q", mode, flag, out.String())
 			}
 		}
 	}

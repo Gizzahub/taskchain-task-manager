@@ -17,9 +17,12 @@ func taskInspect(mode string, args []string, out, errOut io.Writer) int {
 		switch args[i] {
 		case "--help", "-h":
 			fmt.Fprintf(out, "taskchain-task-manager task %s [--tracker local|external|none|unknown] [--json]\n", mode)
-			fmt.Fprintln(out, "Tracker selection: --tracker, then TASKCHAIN_TRACKER, then unknown.")
-			fmt.Fprintln(out, "Only local reads cards. Confirm the repository uses a local board before selecting it.")
+			fmt.Fprintln(out, "Read-only. Tracker selection: --tracker, then TASKCHAIN_TRACKER, then unknown (top-level names only).")
+			fmt.Fprintln(out, "Only local reads cards, including archived cards. Confirm the repository uses a local board before selecting it.")
 			fmt.Fprintln(out, "With coverage=not-scanned, an empty cards array gives no board count.")
+			if mode == "diagnose" {
+				fmt.Fprintln(out, "Check coverage and card paths before acting. A missing dependency may have been closed or merged into another card.")
+			}
 			return 0
 		case "--json":
 		case "--tracker":
