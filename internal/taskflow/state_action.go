@@ -118,6 +118,7 @@ func stateCandidates(root string, cards []*Card, zone string, selected []string)
 	seen := map[string]string{}
 	matched := map[string]bool{}
 	var chosen []*Card
+	var completion *completionIndex
 	for _, card := range cards {
 		if card.ID != "" {
 			if previous, exists := seen[card.ID]; exists {
@@ -147,6 +148,24 @@ func stateCandidates(root string, cards []*Card, zone string, selected []string)
 					return nil, fmt.Errorf("cannot hand off %s for todo-run: %s", card.RepoRel(), reason)
 				}
 				continue
+			}
+			if len(card.DependsOn) > 0 {
+				// Archived cards can satisfy a prerequisite but never become
+				// handoff candidates. Read the full index at most once.
+				if completion == nil {
+					all, err := findCardsInWithPolicy(root, tasksDirName(), false, nil, false, true)
+					if err != nil {
+						return nil, err
+					}
+					completion = buildCompletionIndex(all)
+				}
+				if gaps := completion.gaps(card.DependsOn); !gaps.empty() {
+					if len(selected) > 0 {
+						missing := append(append(gaps.Unmet, gaps.Dangling...), gaps.CaseMismatch...)
+						return nil, fmt.Errorf("cannot hand off %s for todo-run: unresolved dependencies: %s", card.RepoRel(), strings.Join(missing, ", "))
+					}
+					continue
+				}
 			}
 		}
 		if zone == "issue" && card.IssueState(nil) != "open" {

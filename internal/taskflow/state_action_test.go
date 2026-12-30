@@ -118,6 +118,33 @@ func TestIntakeRefusesTodoHandoffOutsideImplementation(t *testing.T) {
 	}
 }
 
+func TestIntakeRefusesUnresolvedTodoDependencies(t *testing.T) {
+	for _, storage := range []string{"done", "archive/done", "_archive/done"} {
+		t.Run(storage, func(t *testing.T) {
+			root := t.TempDir()
+			writeCards(t, root,
+				"tasks/todo/001-held.md", cardDoc("TASK-1", "Held", "P0", "S", "depends-on: [TASK-3, TASK-9, task-4]\n"),
+				"tasks/todo/002-ready.md", cardDoc("TASK-2", "Ready", "P3", "M", "depends-on: [TASK-4]\n"),
+				"tasks/blocked/003-blocked.md", cardDoc("TASK-3", "Blocked", "P1", "M", ""),
+				"tasks/"+storage+"/004-done.md", cardDoc("TASK-4", "Done", "P1", "M", ""),
+			)
+			top, err := SelectState(root, "todo-run", nil)
+			if err != nil || len(top.Candidates) != 1 || top.Candidates[0].ID != "TASK-2" {
+				t.Fatalf("expected only ready work: %+v, %v", top, err)
+			}
+			result, err := SelectState(root, "todo-run", []string{"TASK-2", "TASK-1"})
+			if result != nil || err == nil {
+				t.Fatalf("unexpected partial handoff: %+v, %v", result, err)
+			}
+			for _, id := range []string{"TASK-3", "TASK-9", "task-4"} {
+				if !strings.Contains(err.Error(), id) {
+					t.Errorf("missing dependency %q in %v", id, err)
+				}
+			}
+		})
+	}
+}
+
 func TestStateSelectionUsesDeclaredZoneSkill(t *testing.T) {
 	root := t.TempDir()
 	writeCards(t, root, "tasks/todo/001-one.md", cardDoc("TASK-1", "One", "P2", "S", ""))
