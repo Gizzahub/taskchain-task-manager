@@ -137,8 +137,9 @@ func ValidateExistingCard(ctx context.Context, root, path string) (ValidationRes
 	if err != nil {
 		return ValidationResult{}, err
 	}
+	tasksDir := tasksDirName()
 	for _, card := range cards {
-		if card.RepoRel() == path {
+		if pathJoin(tasksDir, card.TasksRel) == path {
 			archived := storageDir(card.TasksRel) != ""
 			if !archived {
 				// Lookup needs the entire board, but live validation uses the
@@ -147,9 +148,9 @@ func ValidateExistingCard(ctx context.Context, root, path string) (ValidationRes
 					return storageDir(c.TasksRel) != ""
 				})
 			}
-			result := validateCard(ctx, root, tasksDirName(), card, buildCorpusIndex(root), &Citations{}, cardCheck{skipVacuousProbe: archived})
+			result := validateCard(ctx, root, tasksDir, card, buildCorpusIndex(root), &Citations{}, cardCheck{skipVacuousProbe: archived})
 			results := []ValidationResult{result}
-			reportInvalidPlanMetadata(buildPlanMetadataCensus(cards), results)
+			reportInvalidPlanMetadata(buildPlanMetadataCensus(tasksDir, cards), results)
 			return results[0], nil
 		}
 	}

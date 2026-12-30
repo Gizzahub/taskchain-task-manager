@@ -21,7 +21,8 @@ import (
 // rollup. The fields are deliberately optional: this validates claims a
 // corpus makes, rather than requiring every card to adopt the plan schema.
 type planMetadataCard struct {
-	path             string
+	path             string // Same repository-relative key as the validation result.
+	complete         bool   // Only directories inside the board encode state.
 	id               string
 	children         []string
 	declaresChildren bool
@@ -36,7 +37,7 @@ type planMetadataCensus struct {
 	byRef map[string]int
 }
 
-func buildPlanMetadataCensus(cards []*Card) *planMetadataCensus {
+func buildPlanMetadataCensus(tasksDir string, cards []*Card) *planMetadataCensus {
 	census := &planMetadataCensus{byRef: map[string]int{}}
 	for _, card := range cards {
 		fields, _, detected, err := parseCanonicalDocument(string(card.Raw))
@@ -46,7 +47,8 @@ func buildPlanMetadataCensus(cards []*Card) *planMetadataCensus {
 		children, declaresChildren := frontmatterList(fields, "children")
 		parent, declaresParent, invalidParent := declaredPlanParent(fields)
 		census.add(planMetadataCard{
-			path:             card.RepoRel(),
+			path:             pathJoin(tasksDir, card.TasksRel),
+			complete:         planChildIsComplete(card.TasksRel),
 			id:               metadataID(fields),
 			children:         children,
 			declaresChildren: declaresChildren,
@@ -189,7 +191,7 @@ func reportInvalidPlanMetadata(census *planMetadataCensus, results []ValidationR
 				// pending, rather than an error or a completed child.
 				continue
 			}
-			if planChildIsComplete(child.path) {
+			if child.complete {
 				completed++
 			}
 			if child.invalidParent {
