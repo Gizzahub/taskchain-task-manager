@@ -12,7 +12,7 @@ func TestRecommendationIsNotQueueAdmission(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("TASKS_DIR", "backlog-board")
 	writeCardFile(t, "backlog-board/_archive/done/001-old.md", "---\nid: TASK-1\ntitle: Old\nstatus: done\n---\n\nOld.\n")
-	writeCardFile(t, "backlog-board/todo/002-next.md", "---\nid: TASK-2\ntitle: Next\ndepends-on: [TASK-1]\n---\n\nNext.\n")
+	writeCardFile(t, "backlog-board/todo/002-next.md", "---\nid: TASK-2\ntitle: Next\nstatus: pending\nallowed-paths: [src/work.go]\ndepends-on: [TASK-1]\n---\n\nNext.\n")
 
 	var out, diag bytes.Buffer
 	for _, args := range [][]string{{"recommend"}, {"recommend", "--help"}} {
@@ -33,7 +33,8 @@ func TestRecommendationIsNotQueueAdmission(t *testing.T) {
 	out.Reset()
 	diag.Reset()
 	if code := run([]string{"queue", "--dir", "backlog-board", "--json"}, &out, &diag); code != 0 ||
-		!strings.Contains(out.String(), `"runnableCount":0`) || !strings.Contains(out.String(), `"agentRunnableCount":0`) {
+		!strings.Contains(out.String(), `"runnableCount":0`) || !strings.Contains(out.String(), `"agentRunnableCount":0`) ||
+		strings.Contains(out.String(), "TASK-2") {
 		t.Fatalf("queue: code=%d stdout=%s stderr=%s", code, out.String(), diag.String())
 	}
 }
