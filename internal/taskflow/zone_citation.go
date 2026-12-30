@@ -118,7 +118,7 @@ func zonePathCitationsIn(body string) []string {
 
 // corpusIndex memoizes the board walk behind the citation gate: which card
 // filenames exist anywhere under the tasks directory (storage included), and
-// every location each filename was seen at. One O(tree) walk serves every
+// every citation location for each filename. One O(tree) walk serves every
 // card; the result cannot change within one validation run.
 type corpusIndex struct {
 	filenames map[string]struct{}
@@ -145,7 +145,13 @@ func buildCorpusIndexIn(root, tasksDir string, policy *boardpolicy.Policy) (*cor
 	for _, card := range cards {
 		base := filepath.Base(card.TasksRel)
 		index.filenames[base] = struct{}{}
-		index.paths[base] = append(index.paths[base], pathJoin(TasksDir, card.TasksRel))
+		// Only the citation spelling omits the declared module. Keep the
+		// actual card path intact for diagnostics and the structure scan.
+		location := card.TasksRel
+		if module, rest, ok := strings.Cut(location, "/"); ok && policy != nil && policy.FileRolesEnabled() && policy.IsModule(module) {
+			location = rest
+		}
+		index.paths[base] = append(index.paths[base], pathJoin(TasksDir, location))
 	}
 	return index, nil
 }

@@ -211,3 +211,56 @@ func TestNamedValidationSkipsExactDeclaredRoles(t *testing.T) {
 		})
 	}
 }
+
+func TestFileRoleModuleCitationZones(t *testing.T) {
+	const guide = "guide\n"
+	const board = "done/selected"
+	const source = board + "/todo/001-source.md"
+	const target = board + "/backend/todo/auth/002-target.md"
+	const stale = "tasks/done/002-target.md"
+	v4, err := boardpolicy.New(boardpolicy.Declaration{
+		Modules:           []string{"backend"},
+		FileRolesDeclared: true,
+		FileRoles:         []boardpolicy.FileRole{{Path: "AGENTS.md", Kind: boardpolicy.FileRoleGuidance}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, policy := range map[string]boardpolicy.Policy{"v4": v4, "v5": rolePolicyV5(t, guide)} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("TASKS_DIR", "other")
+			writeRoleFixture(t, root, board+"/AGENTS.md", guide)
+			writeRoleFixture(t, root, target, "---\nid: TASK-002\ntitle: target\n---\n")
+			writeRoleFixture(t, root, source, "---\nid: TASK-001\ntype: feature\ntitle: source\nstatus: todo\npriority: P2\n---\n\n## Summary\n\n"+
+				"tasks/todo/002-target.md "+stale+"\n\n## Completion Criteria\n\n- [ ] confirmed | verify: human\n")
+
+			got, _, err := validateAllWithPolicy(t.Context(), root, board, policy, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var sawTarget bool
+			var warnings []string
+			for _, result := range got {
+				if result.Path == target {
+					sawTarget = true
+				}
+				if result.Path == source {
+					for _, warning := range result.Warnings {
+						if warning.Field == "zone_path_stale" {
+							warnings = append(warnings, warning.Message)
+						}
+					}
+				}
+			}
+			if !sawTarget || len(warnings) != 1 || !strings.Contains(warnings[0], stale) {
+				t.Fatalf("expected the original module path and only the done citation to be stale: %+v", got)
+			}
+			var out strings.Builder
+			invalid, _, err := validateNamedWithPolicy(t.Context(), &out, root, board, []string{source}, CriterionTree{ProbeDir: root}, policy)
+			if err != nil || invalid != 0 || strings.Count(out.String(), "citation names an old zone") != 1 || !strings.Contains(out.String(), stale) {
+				t.Fatalf("named validation: invalid=%d err=%v output=%s", invalid, err, out.String())
+			}
+		})
+	}
+}
