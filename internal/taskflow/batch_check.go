@@ -3,6 +3,7 @@ package taskflow
 import (
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -59,6 +60,17 @@ func resolveBatchBoard(root string) (string, error) {
 		}
 	}
 	dir = filepath.Clean(dir)
+	if dir == "." {
+		// The CLI accepts the working directory itself as the board.
+		info, err := os.Lstat(root)
+		if err != nil {
+			return "", fmt.Errorf("open tasks tree: %w", err)
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("open tasks tree: %s must be a directory without symlinks", root)
+		}
+		return dir, nil
+	}
 	if err := checkBoardDirectory(root, dir); err != nil {
 		return "", fmt.Errorf("open tasks tree: %w", err)
 	}
@@ -87,7 +99,10 @@ func CheckBatchProposal(root string, proposal *BatchProposal) (*BatchCheckReport
 // batchID keeps the caller's spelling for reports but compares numeric IDs
 // without padding everywhere a proposal refers to a card.
 func batchID(id string) string {
-	if parsed, err := cardid.Parse(strings.TrimSpace(id)); err == nil {
+	if strings.TrimSpace(id) != id {
+		return id
+	}
+	if parsed, err := cardid.Parse(id); err == nil {
 		return parsed.Key()
 	}
 	// Preserve legacy aliases outside the product ID vocabulary.

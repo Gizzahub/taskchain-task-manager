@@ -44,6 +44,14 @@ func TestTaskBatchCheckExitCodes(t *testing.T) {
 			}
 			baseline = out.String()
 		}
+		t.Chdir(filepath.Join(root, "tasks"))
+		for _, dir := range []string{".", "./"} {
+			t.Setenv("TASKS_DIR", dir)
+			var out, errOut bytes.Buffer
+			if code := runTask([]string{"batch-check", good, "--json"}, &out, &errOut); code != 0 || out.String() != baseline {
+				t.Fatalf("%s: exit=%d stdout=%s stderr=%s", dir, code, out.String(), errOut.String())
+			}
+		}
 	})
 
 	for _, tc := range []struct {

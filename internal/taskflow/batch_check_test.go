@@ -283,6 +283,16 @@ func TestBatchCheckDependencyIdentity(t *testing.T) {
 	}
 }
 
+func TestBatchCheckWhitespaceDoesNotAliasCardID(t *testing.T) {
+	root := batchBoard(t)
+	for _, id := range []string{" TASK-1", "TASK-1 ", " TASK-001 "} {
+		p := &BatchProposal{Cards: inputCards(id), Units: []BatchUnit{single("TASK-1")}}
+		if report, err := CheckBatchProposal(root, p); err != nil || report.Valid {
+			t.Fatalf("unexpected result for %q: report=%+v err=%v", id, report, err)
+		}
+	}
+}
+
 func TestBatchCheckFullWidthIdentity(t *testing.T) {
 	const id = "TASK-18446744073709551615"
 	const padded = "TASK-018446744073709551615"
