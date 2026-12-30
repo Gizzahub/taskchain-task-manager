@@ -156,11 +156,13 @@ The authorized board writer creates cards and changes the source card.
    repository, integration target, permission or recovery boundary differ.
 5. Name the dependents that need a remaining criterion, and propose moving their
    dependency to the card that now holds it.
-6. Write the proposal in the `residual` and `newCards` format of `task batch-check`
-   and run the check. Met becomes `satisfied`, an existing card `linked` and a
-   new card `assigned`. Have someone other than the author confirm each
-   `reviewUnits` item. If a link or a grouping is uncertain, do not make it.
-   Check again right before the cards are registered.
+6. Return `residual` and `newCards` in the response. Use `satisfied` for met
+   criteria, `linked` for existing cards and `assigned` for new cards.
+   The same caller permissions and unchecked-result rules above apply to
+   temporary files and `task batch-check`. Require independent review of each
+   `reviewUnits` item. Leave uncertain links and groupings unresolved.
+   The authorized caller must recheck the final proposal immediately before
+   registration. The planner neither runs the check nor registers cards.
 
 The source keeps its met criteria, their evidence and the destination of each
 moved criterion. Never mark a moved criterion as met. New cards belong to a
