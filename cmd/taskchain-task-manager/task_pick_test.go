@@ -8,6 +8,36 @@ import (
 	"testing"
 )
 
+func TestRecommendationIsNotQueueAdmission(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TASKS_DIR", "backlog-board")
+	writeCardFile(t, "backlog-board/_archive/done/001-old.md", "---\nid: TASK-1\ntitle: Old\nstatus: done\n---\n\nOld.\n")
+	writeCardFile(t, "backlog-board/todo/002-next.md", "---\nid: TASK-2\ntitle: Next\ndepends-on: [TASK-1]\n---\n\nNext.\n")
+
+	var out, diag bytes.Buffer
+	for _, args := range [][]string{{"recommend"}, {"recommend", "--help"}} {
+		out.Reset()
+		diag.Reset()
+		if code := runTask(args, &out, &diag); code != 0 || diag.Len() != 0 {
+			t.Fatalf("%v: code=%d stderr=%s", args, code, diag.String())
+		}
+		text := out.String()
+		if !strings.Contains(text, "taskchain-task-manager queue --dir <board> --json") ||
+			strings.Contains(text, "Update Status") || strings.Contains(text, "Begin work") {
+			t.Fatalf("unsafe or missing guidance: %s", text)
+		}
+		if len(args) == 1 && !strings.Contains(text, "002-next.md") {
+			t.Fatalf("expected the ranked card: %s", text)
+		}
+	}
+	out.Reset()
+	diag.Reset()
+	if code := run([]string{"queue", "--dir", "backlog-board", "--json"}, &out, &diag); code != 0 ||
+		!strings.Contains(out.String(), `"runnableCount":0`) || !strings.Contains(out.String(), `"agentRunnableCount":0`) {
+		t.Fatalf("queue: code=%d stdout=%s stderr=%s", code, out.String(), diag.String())
+	}
+}
+
 func TestPickCommandRefusals(t *testing.T) {
 	tests := []struct {
 		name      string

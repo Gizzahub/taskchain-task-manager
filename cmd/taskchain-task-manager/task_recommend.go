@@ -92,8 +92,12 @@ func knownEffort(value string) bool {
 
 const recommendHelp = `Usage: taskchain-task-manager task recommend [--category C] [--max-effort E] [--limit N] [--json]
 
-Score the pending cards and print the ones to start next, highest first. A
-card whose depends-on predecessor is still open drops out of the queue.
+Rank pending cards by score, highest first. Open dependencies exclude a
+card from this ranking. Ranking does not establish execution eligibility.
+For a file board, run taskchain-task-manager queue --dir <board> --json
+with the same board directory used by TASKS_DIR (default: tasks).
+An archived predecessor can count toward ranking without proving completion
+to the queue. Check ownership, scope and required approvals before starting.
 When the pending pool is empty, the report says why. Exit stays 0 either
 way, including an empty board. A tasks tree that cannot be opened exits 2.
 

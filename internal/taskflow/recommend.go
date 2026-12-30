@@ -215,10 +215,9 @@ func RenderRecommendText(w io.Writer, report *RecommendReport) {
 	}
 	fmt.Fprintln(w, "---")
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, "💡 Tip: Review the top task and start with:")
-	fmt.Fprintln(w, "   1. Open the task file")
-	fmt.Fprintln(w, "   2. Update Status to [~] In Progress")
-	fmt.Fprintln(w, "   3. Begin work")
+	fmt.Fprintln(w, "💡 Tip: A ranked card may still be ineligible for execution.")
+	fmt.Fprintln(w, "   On a file board, check taskchain-task-manager queue --dir <board> --json for the same board.")
+	fmt.Fprintln(w, "   Confirm ownership, scope and required approvals before using the board's workflow.")
 }
 
 func writeRecommendFaults(w io.Writer, faults []DependencyFault) {
