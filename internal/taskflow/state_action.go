@@ -199,11 +199,21 @@ func todoRoutingHold(c *Card) string {
 	if err != nil {
 		return invalidTodoMetadata
 	}
-	// NeedsHuman also covers legacy agent and exec-tier human assignments.
-	if doc.ExecutionMode() != "implementation" || doc.NeedsHuman() {
-		return "human or non-implementation action; follow the card's assigned route"
+	const guidance = "; follow the card's assigned route"
+	switch doc.ExecutionMode() {
+	case "external":
+		return "external action required" + guidance
+	case "decision":
+		return "decision required" + guidance
+	case "implementation":
+		// NeedsHuman also covers legacy agent and exec-tier human assignments.
+		if doc.NeedsHuman() {
+			return "human assignment" + guidance
+		}
+		return ""
+	default:
+		return "non-implementation action" + guidance
 	}
-	return ""
 }
 
 func eligibleForZone(card *Card, zone string) bool {

@@ -9,21 +9,30 @@ import (
 
 func TestWorkViewTodoRouting(t *testing.T) {
 	const (
-		hold    = "human or non-implementation action; follow the card's assigned route"
-		human   = "- [ ] Review evidence | verify: human — owner\n"
-		auto    = "- [ ] Check output | verify: `make check`\n"
-		checked = "- [x] Review evidence | verify: human — owner\n"
-		one     = "outstanding human checks: 1"
+		assigned = "human assignment; follow the card's assigned route"
+		external = "external action required; follow the card's assigned route"
+		decision = "decision required; follow the card's assigned route"
+		human    = "- [ ] Review evidence | verify: human — owner\n"
+		auto     = "- [ ] Check output | verify: `make check`\n"
+		checked  = "- [x] Review evidence | verify: human — owner\n"
+		one      = "outstanding human checks: 1"
 	)
 	for _, tc := range []struct {
 		name, metadata, criteria, want string
 	}{
 		{"ordinary", "", auto, ""},
 		{"unbound", "", "- [ ] Inspect output\n", ""},
-		{"human", "needs-human: true\n", auto, hold},
-		{"legacy human", "agent: human\n", "", hold},
-		{"external", "execution-mode: external\nneeds-human: true\n", human, hold},
-		{"decision", "execution-mode: decision\nneeds-human: true\n", "", hold},
+		{"implementation", "execution-mode: implementation\nneeds-human: false\n", human, one},
+		{"human", "needs-human: true\n", auto, assigned},
+		{"legacy human", "agent: human\n", "", assigned},
+		{"legacy tier", "exec-tier: ' Human '\n", "", assigned},
+		{"inherited human", "<<: {needs-human: true}\n", "", assigned},
+		{"external", "execution-mode: external\n", "", external},
+		{"external before human", "execution-mode: external\nneeds-human: true\n", human, external},
+		{"inherited external", "<<: {execution-mode: external}\n", "", external},
+		{"decision", "execution-mode: decision\n", "", decision},
+		{"decision before human", "execution-mode: decision\nneeds-human: true\n", "", decision},
+		{"inherited decision", "<<: {execution-mode: decision, needs-human: true}\n", "", decision},
 		{"only human checks", "", human, one},
 		{"multiple human checks", "", human + human, "outstanding human checks: 2"},
 		{"partial", "", checked + human, one},
