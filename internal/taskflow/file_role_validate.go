@@ -29,21 +29,21 @@ func (e *BoardUnavailable) ExitCode() int { return 2 }
 // validateAllWithPolicy uses the same card validation rules with the
 // authority-bound file-role reader. It is intentionally internal: policy
 // resolution stays at the command/gate boundary. Structure findings come
-// from boardfiles.Scan and stay warnings.
-func validateAllWithPolicy(ctx context.Context, root, tasksDir string, policy boardpolicy.Policy, tree *CriterionTree, checks ...cardCheck) ([]ValidationResult, Citations, error) {
+// from boardfiles.Scan and stay separate from card verdicts and their totals.
+func validateAllWithPolicy(ctx context.Context, root, tasksDir string, policy boardpolicy.Policy, tree *CriterionTree, checks ...cardCheck) (results, structure []ValidationResult, citations Citations, err error) {
 	cards, err := findCardsInWithPolicy(root, tasksDir, true, &policy, false, false)
 	if err != nil {
-		return nil, Citations{}, err
+		return nil, nil, Citations{}, err
 	}
-	results, citations, err := validateCardsIn(ctx, root, tasksDir, cards, &policy, tree, checks...)
+	results, citations, err = validateCardsIn(ctx, root, tasksDir, cards, &policy, tree, checks...)
 	if err != nil {
-		return nil, Citations{}, err
+		return nil, nil, Citations{}, err
 	}
-	structure, err := fileRoleStructureResults(root, tasksDir, policy)
+	structure, err = fileRoleStructureResults(root, tasksDir, policy)
 	if err != nil {
-		return nil, Citations{}, err
+		return nil, nil, Citations{}, err
 	}
-	return append(results, structure...), citations, nil
+	return results, structure, citations, nil
 }
 
 // fileRoleStructureResults turns the existing boardfiles.Scan findings into
@@ -71,11 +71,11 @@ func fileRoleStructureResults(root, tasksDir string, policy boardpolicy.Policy) 
 func RenderValidatePolicyTree(ctx context.Context, w io.Writer, root, tasksDir string, policy boardpolicy.Policy, tree CriterionTree) (int, error) {
 	fmt.Fprintln(w, "📋 Validating all tasks...")
 	fmt.Fprintln(w)
-	results, citations, err := validateAllWithPolicy(ctx, root, tasksDir, policy, &tree, cardCheck{skipVacuousProbe: true})
+	results, structure, citations, err := validateAllWithPolicy(ctx, root, tasksDir, policy, &tree, cardCheck{skipVacuousProbe: true})
 	if err != nil {
 		return 0, err
 	}
-	return renderValidateResults(w, results, citations, tree)
+	return renderValidateResults(w, results, structure, citations, tree)
 }
 
 // namedStructureResults keeps scan findings for the named card or an ancestor

@@ -16,25 +16,13 @@ func TestValidateAllWithPolicyReportsUnknownFileAsWarning(t *testing.T) {
 	writeRoleFixture(t, root, "tasks/AGENTS.md", "guidance\n")
 	writeRoleFixture(t, root, "tasks/unowned.txt", "unowned\n")
 
-	results, _, err := validateAllWithPolicy(context.Background(), root, "tasks", rolePolicy(t), nil)
+	results, structure, _, err := validateAllWithPolicy(context.Background(), root, "tasks", rolePolicy(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var structure *ValidationResult
-	cards := 0
-	for i := range results {
-		result := &results[i]
-		if len(result.Warnings) > 0 && result.Warnings[0].Field == "structure" {
-			if structure != nil || !result.Valid() {
-				t.Fatalf("structure result = %+v", result)
-			}
-			structure = result
-			continue
-		}
-		cards++
-	}
-	if cards != 1 || structure == nil || structure.Path != "tasks/unowned.txt" {
-		t.Fatalf("results = %+v", results)
+	if len(results) != 1 || len(structure) != 1 || structure[0].Path != "tasks/unowned.txt" ||
+		!structure[0].Valid() || len(structure[0].Warnings) != 1 || structure[0].Warnings[0].Field != "structure" {
+		t.Fatalf("results=%+v structure=%+v", results, structure)
 	}
 }
 
@@ -98,14 +86,14 @@ func TestFileRoleValidationUsesSelectedBoard(t *testing.T) {
 			writeRoleFixture(t, root, "selected/todo/001-selected.md", "---\nid: TASK-1\ntitle: selected\n---\n")
 			writeRoleFixture(t, root, "selected/unowned.txt", "unexpected\n")
 
-			got, _, err := validateAllWithPolicy(t.Context(), root, "selected", policy, nil)
+			got, structure, _, err := validateAllWithPolicy(t.Context(), root, "selected", policy, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(got) != 2 || got[0].Path != "selected/todo/001-selected.md" ||
-				got[1].Path != "selected/unowned.txt" || len(got[1].Warnings) != 1 ||
-				got[1].Warnings[0].Field != "structure" {
-				t.Fatalf("selected board cards and structure disagree: %+v", got)
+			if len(got) != 1 || got[0].Path != "selected/todo/001-selected.md" || len(structure) != 1 ||
+				structure[0].Path != "selected/unowned.txt" || len(structure[0].Warnings) != 1 ||
+				structure[0].Warnings[0].Field != "structure" {
+				t.Fatalf("selected board cards and structure disagree: %+v, %+v", got, structure)
 			}
 		})
 	}
@@ -127,7 +115,7 @@ func TestSelectedBoardCitationLocations(t *testing.T) {
 	writeRoleFixture(t, root, other+"/todo/002-target.md", "different zone\n")
 	writeRoleFixture(t, root, other+"/todo/004-other.md", "other board only\n")
 
-	got, _, err := validateAllWithPolicy(t.Context(), root, board, rolePolicy(t), nil)
+	got, _, _, err := validateAllWithPolicy(t.Context(), root, board, rolePolicy(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +223,7 @@ func TestFileRoleModuleCitationZones(t *testing.T) {
 			writeRoleFixture(t, root, source, "---\nid: TASK-001\ntype: feature\ntitle: source\nstatus: todo\npriority: P2\n---\n\n## Summary\n\n"+
 				"tasks/todo/002-target.md "+stale+"\n\n## Completion Criteria\n\n- [ ] confirmed | verify: human\n")
 
-			got, _, err := validateAllWithPolicy(t.Context(), root, board, policy, nil)
+			got, _, _, err := validateAllWithPolicy(t.Context(), root, board, policy, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -263,4 +251,56 @@ func TestFileRoleModuleCitationZones(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFileRoleValidationCardTotals(t *testing.T) {
+	const guide = "guidance\n"
+	const good = "---\nid: TASK-001\ntype: feature\ntitle: source\nstatus: todo\npriority: P2\n---\n\n## Summary\n\nbody\n\n## Completion Criteria\n\n- [ ] confirmed | verify: human\n"
+	const bad = "---\nid: [malformed\n---\n"
+	const summary = "Summary: 1 valid, 1 invalid (total: 2)"
+	for version, policy := range map[string]boardpolicy.Policy{"v4": rolePolicy(t), "v5": rolePolicyV5(t, guide)} {
+		t.Run(version, func(t *testing.T) {
+			root := t.TempDir()
+			tree := CriterionTree{Description: "work tree", ProbeDir: root}
+			writeRoleFixture(t, root, "selected/AGENTS.md", guide)
+			writeRoleFixture(t, root, "selected/unowned.txt", "external")
+			if err := os.Mkdir(filepath.Join(root, "selected", "todo"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			invalid, err := RenderValidatePolicyTree(t.Context(), &out, root, "selected", policy, tree)
+			if err != nil || invalid != 0 || !strings.Contains(out.String(), "No task files found") ||
+				!strings.Contains(out.String(), "Validating: selected/unowned.txt") ||
+				!strings.Contains(out.String(), "empty directory") || strings.Contains(out.String(), "Summary:") ||
+				strings.Contains(out.String(), "Valid with") || strings.Contains(out.String(), "Path citations:") {
+				t.Fatalf("structure-only board: invalid=%d err=%v output=%s", invalid, err, out.String())
+			}
+
+			files := []string{"selected/todo/001-good.md", "selected/todo/002-bad.md"}
+			writeRoleFixture(t, root, files[0], good)
+			writeRoleFixture(t, root, files[1], bad)
+			out.Reset()
+			invalid, err = renderValidateAllWithPolicy(t.Context(), &out, root, "selected", policy)
+			if err != nil || invalid != 1 || !strings.Contains(out.String(), summary) ||
+				strings.Count(out.String(), "Validating: selected/unowned.txt") != 1 {
+				t.Fatalf("mixed board: invalid=%d err=%v output=%s", invalid, err, out.String())
+			}
+			out.Reset()
+			invalid, _, err = validateNamedWithPolicy(t.Context(), &out, root, "selected", files, tree, policy)
+			if err != nil || invalid != 1 || !strings.Contains(out.String(), summary) || strings.Contains(out.String(), "unowned.txt") {
+				t.Fatalf("named cards: invalid=%d err=%v output=%s", invalid, err, out.String())
+			}
+		})
+	}
+	t.Run("legacy", func(t *testing.T) {
+		root := t.TempDir()
+		writeRoleFixture(t, root, "tasks/todo/001-good.md", good)
+		writeRoleFixture(t, root, "tasks/todo/002-bad.md", bad)
+		writeRoleFixture(t, root, "tasks/unowned.txt", "external")
+		var out strings.Builder
+		invalid, err := RenderValidateAllIn(t.Context(), &out, root, "tasks")
+		if err != nil || invalid != 1 || !strings.Contains(out.String(), summary) || strings.Contains(out.String(), "unowned.txt") {
+			t.Fatalf("legacy board: invalid=%d err=%v output=%s", invalid, err, out.String())
+		}
+	})
 }

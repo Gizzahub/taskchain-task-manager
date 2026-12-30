@@ -38,9 +38,9 @@ func TestV5LintAndValidationDiscoverOnlyCards(t *testing.T) {
 	if err != nil || !report.Clean {
 		t.Fatalf("lint=%+v err=%v", report, err)
 	}
-	results, _, err := validateAllWithPolicy(context.Background(), root, "tasks", p, nil)
-	if err != nil || len(results) != 1 || results[0].Path != "tasks/backend/todo/auth/001-work.md" {
-		t.Fatalf("results=%+v err=%v", results, err)
+	results, structure, _, err := validateAllWithPolicy(context.Background(), root, "tasks", p, nil)
+	if err != nil || len(structure) != 0 || len(results) != 1 || results[0].Path != "tasks/backend/todo/auth/001-work.md" {
+		t.Fatalf("results=%+v structure=%+v err=%v", results, structure, err)
 	}
 }
 

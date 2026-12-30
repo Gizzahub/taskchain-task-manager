@@ -25,13 +25,7 @@ func renderValidateAllWithPolicy(ctx context.Context, w io.Writer, root, tasksDi
 	tree := currentCriterionTree(ctx, root)
 	fmt.Fprintln(w, ReferenceStamp)
 	fmt.Fprintf(w, "Criterion tree: %s\n", tree.Description)
-	fmt.Fprintln(w, "📋 Validating all tasks...")
-	fmt.Fprintln(w)
-	results, citations, err := validateAllWithPolicy(ctx, root, tasksDir, policy, &tree, cardCheck{skipVacuousProbe: true})
-	if err != nil {
-		return 0, err
-	}
-	return renderValidateResults(w, results, citations, tree)
+	return RenderValidatePolicyTree(ctx, w, root, tasksDir, policy, tree)
 }
 
 // RenderValidateAllIn writes the whole-board validate output for the board
@@ -52,17 +46,10 @@ func RenderValidateAllInWithTree(ctx context.Context, w io.Writer, root, tasksDi
 	if err != nil {
 		return 0, err
 	}
-	return renderValidateResults(w, results, citations, tree)
+	return renderValidateResults(w, results, nil, citations, tree)
 }
 
-func renderValidateResults(w io.Writer, results []ValidationResult, citations Citations, tree CriterionTree) (int, error) {
-	if len(results) == 0 {
-		// An empty board ends the report after the bare notice: there are no
-		// per-card verdicts to sum, so the ---, the summary, and the citation
-		// counter have nothing to count and are omitted.
-		fmt.Fprintln(w, "No task files found")
-		return 0, nil
-	}
+func renderValidateResults(w io.Writer, results, structure []ValidationResult, citations Citations, tree CriterionTree) (int, error) {
 	valid := 0
 	invalid := 0
 	totalAdmission := Admission{Tree: tree.Description}
@@ -91,6 +78,12 @@ func renderValidateResults(w io.Writer, results []ValidationResult, citations Ci
 			fmt.Fprintf(w, "  ❌ Invalid: %d error(s), %d warning(s)\n", len(result.Errors), len(result.Warnings))
 		}
 		fmt.Fprintln(w)
+	}
+	writeStructureWarnings(w, structure)
+	if len(results) == 0 {
+		// Structure diagnostics do not supply card verdicts or admission totals.
+		fmt.Fprintln(w, "No task files found")
+		return 0, nil
 	}
 	fmt.Fprintln(w, "---")
 	fmt.Fprintf(w, "Summary: %d valid, %d invalid (total: %d)\n", valid, invalid, len(results))
