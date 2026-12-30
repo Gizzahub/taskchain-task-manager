@@ -4,6 +4,7 @@ on:
   pull_request:
 permissions:
   contents: read
+  actions: read
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -18,7 +19,23 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
+      # See docs/ci-reuse.md. A failed or incomplete lookup always runs full.
+      - name: Check for a completed task push
+        id: prior
+        if: github.event_name == 'push' && github.ref == 'refs/heads/develop' && github.run_attempt == '1' && !github.event.forced && !github.event.created
+        env:
+          BASE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if git merge-base --is-ancestor "$BASE_SHA" HEAD &&
+             source_run=$(go run -mod=readonly ./scripts/ci-reuse) &&
+             [[ "$source_run" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Reused full check for $GITHUB_SHA from $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$source_run" >> "$GITHUB_STEP_SUMMARY"
+            echo "source_run=$source_run" >> "$GITHUB_OUTPUT"
+          fi
       - name: Install pinned DVA
+        if: steps.prior.outputs.source_run == ''
         shell: bash
         working-directory: ${{ runner.temp }}
         run: |
@@ -26,4 +43,6 @@ jobs:
           go install github.com/ScriptonBasestar/dva/cmd/dva@71c37c57a7b975014670211fa059aa93e0b3aba5
           test -x "$GOBIN/dva"
           echo "$GOBIN" >> "$GITHUB_PATH"
-      - run: dva ci full
+      - name: Run dva ci full
+        if: steps.prior.outputs.source_run == ''
+        run: dva ci full

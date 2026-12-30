@@ -21,6 +21,10 @@ ci:
         environment: {GOMAXPROCS: "1"}
         run: go test -p=1 -mod=readonly ./internal/taskstore ./cmd/taskchain-task-manager -run '^Test(Claim|GitClaim|Queue)'
         depends_on: [work-view]
+      - name: ci-reuse
+        environment: {GOMAXPROCS: "1"}
+        run: go test -p=1 -mod=readonly ./scripts/ci-reuse
+        depends_on: [claims]
   commit: *focused
   integrate:
     timeout: 45m
