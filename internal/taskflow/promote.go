@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/card"
 )
 
 // ErrPromoteInput marks a refusal caused by what the caller asked for.
@@ -184,6 +186,19 @@ func skipReason(card *Card, state string) string {
 	}
 	if len(card.PromotedTo) > 0 {
 		return "already promoted to " + strings.Join(card.PromotedTo, ", ") + "; an existing link is never overwritten"
+	}
+	return promotionRoutingHold(card)
+}
+
+// Promotion creates an implementation card without inheriting execution
+// metadata. Do not silently turn an owner's action into agent work.
+func promotionRoutingHold(c *Card) string {
+	doc, err := card.Parse(c.Raw)
+	if err != nil {
+		return "invalid card metadata; repair the issue before promotion"
+	}
+	if doc.ExecutionMode() != "implementation" || doc.NeedsHuman() {
+		return "human or non-implementation action; keep the original route"
 	}
 	return ""
 }

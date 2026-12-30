@@ -151,3 +151,43 @@ func countMarkdown(t *testing.T, root string) int {
 	}
 	return n
 }
+
+func TestIntakeRefusesPromotionOutsideImplementation(t *testing.T) {
+	root := t.TempDir()
+	gitInitForTest(t, root)
+	for _, fields := range []string{
+		"agent: human\n", "exec-tier: ' Human '\n", "needs-human: true\n",
+		"<<: {needs-human: true}\n", "needs-human: \"false\"\n",
+		"execution-mode: decision\nneeds-human: true\n", "execution-mode: external\n",
+		"execution-mode: unknown\n",
+	} {
+		writeCards(t, root, "tasks/issue/001-owner.md", issueDoc("ISSUE-1", "Owner", fields))
+		before := readTree(t, root)
+		for _, opts := range []PromoteOptions{
+			{AllOpen: true, DryRun: true}, {AllOpen: true},
+			{Targets: []string{"ISSUE-1"}, DryRun: true}, {Targets: []string{"ISSUE-1"}},
+		} {
+			r, err := Promote(context.Background(), root, opts)
+			if err != nil || len(r.Candidates)+len(r.Promoted) != 0 || len(r.Skipped) != 1 || r.Skipped[0].Reason == "" {
+				t.Fatalf("%q: %+v, %v", fields, r, err)
+			}
+		}
+		if _, err := SelectState(root, "issue-promote", []string{"ISSUE-1"}); err == nil {
+			t.Fatalf("explicit handoff accepted %q", fields)
+		}
+		if r, err := SelectState(root, "issue-promote", nil); err != nil || len(r.Candidates) != 0 {
+			t.Fatalf("implicit handoff %q: %+v, %v", fields, r, err)
+		}
+		if readTree(t, root) != before {
+			t.Fatalf("modified board for %q", fields)
+		}
+		if _, err := os.Stat(filepath.Join(root, ".git", "ce", "card-id-reservations")); !os.IsNotExist(err) {
+			t.Fatalf("unexpected reservation for %q: %v", fields, err)
+		}
+	}
+	writeCards(t, root, "tasks/issue/002-work.md", issueDoc("ISSUE-2", "Build monitor", "needs-human: false\n")+"\n## Completion Criteria\n- [ ] Check | verify: human — owner\n")
+	r, err := Promote(context.Background(), root, PromoteOptions{AllOpen: true, Created: "2026-10-11"})
+	if err != nil || len(r.Skipped) != 1 || len(r.Promoted) != 1 || r.Promoted[0].IssueID != "ISSUE-2" {
+		t.Fatalf("mixed promotion: %+v, %v", r, err)
+	}
+}

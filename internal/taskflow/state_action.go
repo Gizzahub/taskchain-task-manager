@@ -145,6 +145,14 @@ func stateCandidates(root string, cards []*Card, zone string, selected []string)
 			}
 			continue
 		}
+		if zone == "issue" {
+			if reason := promotionRoutingHold(card); reason != "" {
+				if len(selected) > 0 {
+					return nil, fmt.Errorf("cannot promote %s: %s", card.RepoRel(), reason)
+				}
+				continue
+			}
+		}
 		chosen = append(chosen, card)
 	}
 	for _, target := range selected {
