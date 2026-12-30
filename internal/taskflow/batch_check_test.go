@@ -98,6 +98,32 @@ func TestBatchCheckViolations(t *testing.T) {
 		want []string
 	}{
 		{"valid pair", pairProposal, func(*BatchProposal) {}, nil},
+		{"equal optional boundaries", pairProposal, func(p *BatchProposal) {
+			for i := range p.Cards {
+				permission, recovery := "approved", "revert"
+				p.Cards[i].Permission, p.Cards[i].Recovery = &permission, &recovery
+			}
+		}, nil},
+		{"mixed ID spellings", pairProposal, func(p *BatchProposal) {
+			p.Cards[0].ID = "TASK-001"
+			p.Units[0].Cards[1] = "TASK-002"
+			p.Units[0].Evidence[0].Card = "TASK-01"
+		}, nil},
+		{"padded duplicate", pairProposal, func(p *BatchProposal) {
+			p.Cards = append(p.Cards, inputCards("TASK-001")...)
+		}, []string{"card-duplicate"}},
+		{"padded placement", pairProposal, func(p *BatchProposal) {
+			p.Excluded = []BatchUnplaced{{"TASK-001", "later"}}
+		}, []string{"card-placed-twice"}},
+		{"padded residual duplicate", residualProposal, func(p *BatchProposal) {
+			second := p.Residual[0]
+			second.ID = "TASK-001"
+			p.Residual = append(p.Residual, second)
+		}, []string{"card-duplicate"}},
+		{"padded self link", residualProposal, func(p *BatchProposal) {
+			p.Residual[0].Criteria[1] = ResidualCriterion{2, ResidualLinked, "TASK-001"}
+			p.NewCards = nil
+		}, []string{"criterion-target"}},
 		{"separate units in order", pairProposal, func(p *BatchProposal) { units(p, "TASK-1", "TASK-2") }, nil},
 		{"finished prerequisite", pairProposal, func(p *BatchProposal) { units(p, "TASK-3") }, nil},
 		{"omitted card", pairProposal, func(p *BatchProposal) { p.Cards = inputCards("TASK-1", "TASK-2", "TASK-3") }, []string{"card-unplaced"}},
@@ -221,6 +247,92 @@ func TestBatchCheckViolations(t *testing.T) {
 	}
 }
 
+func TestBatchCheckDependencyIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		name, follow, id, dep string
+		units, want           []string
+	}{
+		{"prefix on scheduled card", "todo", "TASK-2", "TASK-1", []string{"TASK-1", "TASK-2"}, nil},
+		{"prefix on finished card", "done", "TASK-3", "TASK-1", []string{"TASK-2"}, []string{"dependency-unscheduled"}},
+		{"padded duplicate on board", "done", "TASK-001", "TASK-1", []string{"TASK-2"}, []string{"dependency-ambiguous"}},
+		{"padded duplicate scheduled", "done", "TASK-001", "TASK-1", []string{"TASK-1"}, []string{"card-ambiguous"}},
+		{"exact filename", "done", "TASK-3", "TASK-1-follow.md", []string{"TASK-2"}, nil},
+		{"padded dependency", "todo", "TASK-3", "TASK-001", []string{"TASK-2", "TASK-1"}, []string{"dependency-order"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			second := "tasks/todo/002-b.md"
+			if tc.id == "TASK-2" {
+				second = "tasks/todo/TASK-1-follow.md"
+			} else {
+				writeCards(t, root, "tasks/"+tc.follow+"/TASK-1-follow.md", batchCard(tc.id, "", "Follow"))
+			}
+			writeCards(t, root,
+				"tasks/todo/001-a.md", batchCard("TASK-1", "", "First"),
+				second, batchCard("TASK-2", "depends-on: ["+tc.dep+"]\n", "Second"),
+			)
+			p := &BatchProposal{Cards: inputCards(tc.units...)}
+			for _, id := range tc.units {
+				p.Units = append(p.Units, single(id))
+			}
+			report, err := CheckBatchProposal(root, p)
+			if err != nil || !reflect.DeepEqual(violationCodes(report), append([]string{}, tc.want...)) {
+				t.Fatalf("report=%+v err=%v want %v", report, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestBatchCheckFullWidthIdentity(t *testing.T) {
+	const id = "TASK-18446744073709551615"
+	const padded = "TASK-018446744073709551615"
+	root := t.TempDir()
+	writeCards(t, root,
+		"tasks/todo/001-a.md", batchCard(id, "", "First"),
+		"tasks/todo/002-b.md", batchCard("TASK-2", "depends-on: ["+padded+"]\n", "Second"),
+	)
+	p := &BatchProposal{Cards: inputCards(id, "TASK-2"), Units: []BatchUnit{single(id), single("TASK-2")}}
+	if report, err := CheckBatchProposal(root, p); err != nil || !report.Valid {
+		t.Fatalf("padded prerequisite: report=%+v err=%v", report, err)
+	}
+	writeCards(t, root, "tasks/todo/003-copy.md", batchCard(padded, "", "Copy"))
+	report, err := CheckBatchProposal(root, p)
+	if err != nil || !reflect.DeepEqual(violationCodes(report), []string{"card-ambiguous", "dependency-ambiguous"}) {
+		t.Fatalf("duplicate: report=%+v err=%v", report, err)
+	}
+}
+
+func TestBatchCheckDependencyShape(t *testing.T) {
+	for _, tc := range []struct {
+		field string
+		want  []string
+	}{
+		{"depends-on: {broken: true}", []string{"dependency-invalid"}},
+		{"depends-on: [null]", []string{"dependency-invalid"}},
+		{"depends-on: [42]", []string{"dependency-invalid", "dependency-unknown"}},
+		{"dependencies: [\"\"]", []string{"dependency-invalid"}},
+		{"depends-on: [TASK-9, {}]", []string{"dependency-invalid", "dependency-unknown"}},
+		{"depends-on: TASK-9", []string{"dependency-unknown"}},
+		{"dependencies: null", nil},
+		{"depends-on: []", nil},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			root := t.TempDir()
+			writeCards(t, root, "tasks/todo/001-a.md", batchCard("TASK-1", tc.field+"\n", "First"))
+			p := &BatchProposal{Cards: inputCards("TASK-1"), Units: []BatchUnit{single("TASK-1")}}
+			report, err := CheckBatchProposal(root, p)
+			if err != nil || !reflect.DeepEqual(violationCodes(report), append([]string{}, tc.want...)) {
+				t.Fatalf("report=%+v err=%v want %v", report, err, tc.want)
+			}
+			p.Units = nil
+			p.Unresolved = []BatchUnplaced{{"TASK-1", "check prerequisites"}}
+			if report, err := CheckBatchProposal(root, p); err != nil || !report.Valid {
+				t.Fatalf("unresolved card: report=%+v err=%v", report, err)
+			}
+		})
+	}
+}
+
 func TestBatchCheckNamesEveryItemForMeaningReview(t *testing.T) {
 	root := batchBoard(t)
 	proposal := pairProposal()
@@ -290,10 +402,16 @@ func TestBatchCheckRefusesPartlyUnreadableBoard(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root ignores file permissions")
 	}
-	for _, rel := range []string{"tasks", "tasks/todo", "tasks/todo/014-o.md"} {
+	for rel, nonCard := range map[string]bool{
+		"tasks": false, "tasks/todo": false, "tasks/todo/014-o.md": false,
+		"tasks/README.md": true, "tasks/INDEX.md": true, "tasks/todo/TEMPLATE.md": true,
+	} {
 		t.Run(rel, func(t *testing.T) {
 			root := batchBoard(t)
 			path := filepath.Join(root, filepath.FromSlash(rel))
+			if nonCard {
+				writeCards(t, root, rel, "Catalog")
+			}
 			info, err := os.Stat(path)
 			if err != nil {
 				t.Fatal(err)
@@ -306,8 +424,13 @@ func TestBatchCheckRefusesPartlyUnreadableBoard(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			if report, err := CheckBatchProposal(root, pairProposal()); err == nil {
-				t.Fatalf("unreadable board gave a report: %+v", report)
+			report, err := CheckBatchProposal(root, pairProposal())
+			if nonCard {
+				if err != nil || !report.Valid {
+					t.Fatalf("unreadable catalog: report=%+v err=%v", report, err)
+				}
+			} else if err == nil || report != nil {
+				t.Fatalf("unreadable board: report=%+v err=%v", report, err)
 			}
 		})
 	}
@@ -352,7 +475,9 @@ func TestRenderBatchCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	var text, encoded bytes.Buffer
-	RenderBatchCheckText(&text, report)
+	if err := RenderBatchCheckText(&text, report); err != nil {
+		t.Fatal(err)
+	}
 	want := "structure: valid\nneeds meaning review: satisfied TASK-1 criterion 1 (TASK-1)\nneeds meaning review: newCard rest (TASK-1)\n"
 	if text.String() != want {
 		t.Fatalf("text=%q want %q", text.String(), want)
@@ -360,7 +485,7 @@ func TestRenderBatchCheck(t *testing.T) {
 	if err := RenderBatchCheckJSON(&encoded, report); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(encoded.String(), `"violations":[]`) {
-		t.Fatalf("violations must be an empty list: %s", encoded.String())
+	if !strings.Contains(encoded.String(), `"outputVersion":1`) || !strings.Contains(encoded.String(), `"violations":[]`) {
+		t.Fatalf("expected version 1 and an empty violations list: %s", encoded.String())
 	}
 }

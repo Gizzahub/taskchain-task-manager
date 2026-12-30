@@ -30,8 +30,8 @@ func taskBatchCheck(args []string, out io.Writer) error {
 	for _, arg := range args {
 		switch {
 		case arg == "--help" || arg == "-h":
-			fmt.Fprint(out, batchCheckHelp)
-			return nil
+			_, err := fmt.Fprint(shortWriteErrorWriter{out}, batchCheckHelp)
+			return err
 		case arg == "--json":
 			asJSON = true
 		case strings.HasPrefix(arg, "-"):
@@ -62,11 +62,12 @@ func taskBatchCheck(args []string, out io.Writer) error {
 		return usagef("%w", err)
 	}
 	if asJSON {
-		if err := taskflow.RenderBatchCheckJSON(out, report); err != nil {
-			return fmt.Errorf("write result: %w", err)
-		}
+		err = taskflow.RenderBatchCheckJSON(shortWriteErrorWriter{out}, report)
 	} else {
-		taskflow.RenderBatchCheckText(out, report)
+		err = taskflow.RenderBatchCheckText(out, report)
+	}
+	if err != nil {
+		return fmt.Errorf("write result: %w", err)
 	}
 	if !report.Valid {
 		return errBatchViolations

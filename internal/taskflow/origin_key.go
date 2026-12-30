@@ -23,6 +23,25 @@ func ValidateOriginKey(key string) error {
 	return nil
 }
 
+// checkBoardDirectory verifies every component before walking the board.
+func checkBoardDirectory(root, dir string) error {
+	if err := captureBoardPath(filepath.ToSlash(dir)); err != nil {
+		return err
+	}
+	current := root
+	for _, part := range strings.Split(filepath.ToSlash(dir), "/") {
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if err != nil {
+			return fmt.Errorf("open board: %w", err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("open board: %s must be a directory without symlinks", current)
+		}
+	}
+	return nil
+}
+
 // ReadIntakeCards includes archives and refuses partial reads. A skipped card
 // could hide an existing key, so intake cannot use the lenient list reader.
 func ReadIntakeCards(root string) ([]*Card, error) {
@@ -30,19 +49,8 @@ func ReadIntakeCards(root string) ([]*Card, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := captureBoardPath(filepath.ToSlash(dir)); err != nil {
+	if err := checkBoardDirectory(root, dir); err != nil {
 		return nil, err
-	}
-	current := root
-	for _, part := range strings.Split(filepath.ToSlash(dir), "/") {
-		current = filepath.Join(current, part)
-		info, err := os.Lstat(current)
-		if err != nil {
-			return nil, fmt.Errorf("open board: %w", err)
-		}
-		if !info.IsDir() {
-			return nil, fmt.Errorf("open board: %s must be a directory without symlinks", current)
-		}
 	}
 	policy, err := ActiveBoardPolicy(root)
 	if err != nil {

@@ -10,8 +10,12 @@ taskchain-task-manager task batch-check proposal.json --json
 | 종료 코드 | 뜻 |
 |---|---|
 | 0 | 위반이 없습니다. |
-| 1 | 위반이 있습니다. 결과는 stdout에 씁니다. |
+| 1 | 구조 위반이 있으면 stdout에 결과를 씁니다. stdout 쓰기에 실패하면 stderr에 오류를 씁니다. |
 | 2 | 인자, 파일 형식 또는 보드 읽기가 잘못돼 검사하지 못했습니다. 이유는 stderr에 씁니다. |
+
+`TASKS_DIR`의 `tasks`, `./tasks`, `tasks/`는 같은 보드를 가리킵니다. 상위 경로를 가리키는
+`..`은 허용하지 않습니다. 보드 경로나 카드 후보가 심볼릭 링크이면 검사를 중단합니다. 일반 파일인 `README.md`, `INDEX.md`,
+`TEMPLATE.md`는 카드에서 제외하며 내용을 읽지 않습니다.
 
 ## 입력
 
@@ -52,18 +56,25 @@ taskchain-task-manager task batch-check proposal.json --json
 - `units`와 그 안의 `cards`는 실행 순서입니다. 카드마다 `permission`과 `recovery`도 적을 수 있습니다.
 - 묶지 않는 카드는 `excluded` 또는 `unresolved`에 이유와 함께 적습니다. 찾을 수 없거나 여러 카드가 쓰는
   ID는 `unresolved`에만 둘 수 있습니다.
+- `TASK-1`과 `TASK-001`은 같은 ID입니다. 선행 조건은 카드 ID를 먼저 찾고, 없으면 파일명 전체와
+  대조합니다. 파일명의 접두사만 같은 카드는 선행 조건을 충족하지 않습니다.
+- 실행할 카드의 `depends-on`과 `dependencies`에는 비어 있지 않은 문자열 또는 그런 문자열의 목록을
+  쓸 수 있습니다. 빈 목록과 `null`은 선행 조건이 없다는 뜻입니다.
 - `index`는 카드 본문에 나온 완료 기준의 순서이며 1부터 셉니다.
 - `cards`와 `residual` 중 하나는 필요합니다. 파일은 1 MiB까지 읽습니다. 모르는 필드, 중복 필드와
   `null`은 거부합니다.
 
 ## 결과
 
+`--json` 출력의 최상위 `outputVersion`은 결과 형식의 버전이며 현재 값은 `1`입니다.
+입력의 `schema`와 별도로 관리합니다.
+
 `violations`는 `code`, `subject`, `message`의 목록입니다. 코드는 다음과 같습니다.
 
 | 대상 | 코드 |
 |---|---|
 | 카드 | `card-unknown`, `card-ambiguous`, `card-duplicate`, `card-unplaced`, `card-placed-twice`, `card-undeclared`, `card-closed`, `card-blocked`, `reason-missing` |
-| 순서 | `dependency-unknown`, `dependency-ambiguous`, `dependency-unscheduled`, `dependency-order`, `dependency-cycle` |
+| 순서 | `dependency-invalid`, `dependency-unknown`, `dependency-ambiguous`, `dependency-unscheduled`, `dependency-order`, `dependency-cycle` |
 | 묶음과 새 카드 | `label-missing`, `label-duplicate`, `unit-empty`, `new-card-empty`, `boundary-missing`, `boundary-mixed`, `acceptance-missing`, `evidence-missing`, `evidence-foreign`, `evidence-empty`, `evidence-not-found` |
 | 남은 기준 | `criteria-none`, `criterion-unknown`, `criterion-unplaced`, `criterion-placed-twice`, `criterion-target` |
 

@@ -3,12 +3,11 @@ package taskflow
 import (
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/Gizzahub/taskchain-task-manager/internal/cardid"
 	"github.com/Gizzahub/taskchain-task-manager/internal/outputformat"
 )
 
@@ -40,36 +39,96 @@ type BatchCheckReport struct {
 }
 
 type batchChecker struct {
-	report *BatchCheckReport
-	byID   map[string][]*Card
-	index  *completionIndex
+	report              *BatchCheckReport
+	byID                map[string][]*Card
+	byName              map[string][]*Card
+	invalidDependencies map[*Card]bool
+	readErr             error
+}
+
+// resolveBatchBoard accepts CLI-relative spellings but checks the physical
+// directory before traversal. Never clean away a parent step across a link.
+func resolveBatchBoard(root string) (string, error) {
+	dir, err := ResolveTasksDir()
+	if err != nil {
+		return "", err
+	}
+	for _, part := range strings.Split(filepath.ToSlash(dir), "/") {
+		if part == ".." {
+			return "", fmt.Errorf("open tasks tree: parent traversal in %q", dir)
+		}
+	}
+	dir = filepath.Clean(dir)
+	if err := checkBoardDirectory(root, dir); err != nil {
+		return "", fmt.Errorf("open tasks tree: %w", err)
+	}
+	return dir, nil
 }
 
 // CheckBatchProposal compares a proposal with the current board and collects
 // every structural violation. It reads the board and changes nothing.
 func CheckBatchProposal(root string, proposal *BatchProposal) (*BatchCheckReport, error) {
-	if err := requireReadableBoard(root); err != nil {
+	dir, err := resolveBatchBoard(root)
+	if err != nil {
 		return nil, err
 	}
-	cards, err := FindCards(root, false)
+	// Read one complete snapshot. The lenient reader can silently omit cards.
+	cards, err := findCardsInWithPolicy(root, dir, false, nil, false, true)
 	if err != nil {
 		return nil, fmt.Errorf("read board: %w", err)
 	}
-	return checkBatchCards(cards, proposal), nil
+	checker := indexBatchCards(cards)
+	if checker.readErr != nil {
+		return nil, checker.readErr
+	}
+	return checker.check(proposal), nil
 }
 
-// checkBatchCards lets a caller check exactly the snapshot used to plan.
+// batchID keeps the caller's spelling for reports but compares numeric IDs
+// without padding everywhere a proposal refers to a card.
+func batchID(id string) string {
+	if parsed, err := cardid.Parse(strings.TrimSpace(id)); err == nil {
+		return parsed.Key()
+	}
+	// Preserve legacy aliases outside the product ID vocabulary.
+	if normalized := normalizeCardID(id); normalized != "" {
+		return normalized
+	}
+	return id
+}
+
+// Planning checks the snapshot it already read. An unreadable scheduled card
+// must still block that plan even though there is no separate error result.
 func checkBatchCards(cards []*Card, proposal *BatchProposal) *BatchCheckReport {
+	return indexBatchCards(cards).check(proposal)
+}
+
+func indexBatchCards(cards []*Card) *batchChecker {
 	c := &batchChecker{
-		report: &BatchCheckReport{Violations: []BatchViolation{}, ReviewUnits: []BatchReviewUnit{}},
-		byID:   map[string][]*Card{},
-		index:  buildCompletionIndex(cards),
+		report:              &BatchCheckReport{Violations: []BatchViolation{}, ReviewUnits: []BatchReviewUnit{}},
+		byID:                map[string][]*Card{},
+		byName:              map[string][]*Card{},
+		invalidDependencies: map[*Card]bool{},
 	}
 	for _, card := range cards {
+		fields, _, _, err := parseCanonicalDocument(string(card.Raw))
+		if err != nil && c.readErr == nil {
+			c.readErr = fmt.Errorf("read frontmatter %s: %w", card.RepoRel(), err)
+		}
+		if err != nil || !validWorkDependencies(fields) {
+			c.invalidDependencies[card] = true
+		}
+		name := filepath.Base(card.RepoRel())
+		c.byName[name] = append(c.byName[name], card)
 		if card.ID != "" {
-			c.byID[card.ID] = append(c.byID[card.ID], card)
+			key := batchID(card.ID)
+			c.byID[key] = append(c.byID[key], card)
 		}
 	}
+	return c
+}
+
+func (c *batchChecker) check(proposal *BatchProposal) *BatchCheckReport {
 	c.checkPlacement(proposal)
 	c.checkUnits(proposal)
 	c.checkOrder(proposal)
@@ -78,47 +137,13 @@ func checkBatchCards(cards []*Card, proposal *BatchProposal) *BatchCheckReport {
 	return c.report
 }
 
-// requireReadableBoard refuses a board FindCards would read only in part.
-// That walk skips unreadable entries, which here would turn a hidden card into
-// a false "unknown card" or hide a second card with the same id.
-func requireReadableBoard(root string) error {
-	board := filepath.Join(root, tasksDirName())
-	info, err := os.Stat(board)
-	if err != nil {
-		return fmt.Errorf("open tasks tree: %w", err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("open tasks tree: %s is not a directory", board)
-	}
-	err = filepath.WalkDir(board, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			if entry.Name() == ".ce" || entry.Name() == "evidence" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if filepath.Ext(entry.Name()) != ".md" {
-			return nil
-		}
-		_, err = os.ReadFile(path)
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("read tasks tree: %w", err)
-	}
-	return nil
-}
-
 func (c *batchChecker) fail(code, subject, format string, args ...any) {
 	c.report.Violations = append(c.report.Violations, BatchViolation{Code: code, Subject: subject, Message: fmt.Sprintf(format, args...)})
 }
 
 // resolve returns the one board card carrying id, or reports why it cannot.
 func (c *batchChecker) resolve(id string) *Card {
-	switch found := c.byID[id]; len(found) {
+	switch found := c.byID[batchID(id)]; len(found) {
 	case 0:
 		c.fail("card-unknown", id, "no card on the board has this id")
 		return nil
@@ -136,7 +161,7 @@ func (c *batchChecker) resolve(id string) *Card {
 
 // card is resolve without a second report for an id already judged.
 func (c *batchChecker) card(id string) *Card {
-	if found := c.byID[id]; len(found) == 1 {
+	if found := c.byID[batchID(id)]; len(found) == 1 {
 		return found[0]
 	}
 	return nil
@@ -147,10 +172,11 @@ func (c *batchChecker) checkPlacement(p *BatchProposal) {
 	places := map[string][]string{}
 	var order []string
 	place := func(id, where string) {
-		if places[id] == nil {
+		key := batchID(id)
+		if places[key] == nil {
 			order = append(order, id)
 		}
-		places[id] = append(places[id], where)
+		places[key] = append(places[key], where)
 	}
 	for _, unit := range p.Units {
 		for _, id := range unit.Cards {
@@ -171,22 +197,23 @@ func (c *batchChecker) checkPlacement(p *BatchProposal) {
 
 	unresolved := map[string]bool{}
 	for _, entry := range p.Unresolved {
-		unresolved[entry.Card] = true
+		unresolved[batchID(entry.Card)] = true
 	}
 	input := map[string]bool{}
 	for _, declared := range p.Cards {
-		if input[declared.ID] {
+		key := batchID(declared.ID)
+		if input[key] {
 			c.fail("card-duplicate", declared.ID, "listed more than once in cards")
 			continue
 		}
-		input[declared.ID] = true
+		input[key] = true
 		// An id that names no single card is a reason to leave it unresolved, and
 		// must not hold back the units that do not use it.
-		if !unresolved[declared.ID] {
+		if !unresolved[key] {
 			c.resolve(declared.ID)
 		}
 		c.checkBoundaryDeclared(declared.ID, declared.BatchBoundary)
-		switch where := places[declared.ID]; {
+		switch where := places[key]; {
 		case len(where) == 0:
 			c.fail("card-unplaced", declared.ID, "missing from units, excluded and unresolved")
 		case len(where) > 1:
@@ -194,8 +221,8 @@ func (c *batchChecker) checkPlacement(p *BatchProposal) {
 		}
 	}
 	for _, id := range order {
-		if !input[id] {
-			c.fail("card-undeclared", id, "placed in %s but not listed in cards", strings.Join(places[id], ", "))
+		if !input[batchID(id)] {
+			c.fail("card-undeclared", id, "placed in %s but not listed in cards", strings.Join(places[batchID(id)], ", "))
 		}
 	}
 }
@@ -209,7 +236,7 @@ func (c *batchChecker) checkBoundaryDeclared(subject string, b BatchBoundary) {
 func (c *batchChecker) checkUnits(p *BatchProposal) {
 	boundaries := map[string]BatchBoundary{}
 	for _, declared := range p.Cards {
-		boundaries[declared.ID] = declared.BatchBoundary
+		boundaries[batchID(declared.ID)] = declared.BatchBoundary
 	}
 	labels := map[string]bool{}
 	for _, unit := range p.Units {
@@ -218,8 +245,8 @@ func (c *batchChecker) checkUnits(p *BatchProposal) {
 			c.fail("unit-empty", unit.Label, "a unit needs at least one card")
 		}
 		var members []batchMember
-		for _, id := range uniqueStrings(unit.Cards) {
-			if boundary, ok := boundaries[id]; ok {
+		for _, id := range uniqueBatchIDs(unit.Cards) {
+			if boundary, ok := boundaries[batchID(id)]; ok {
 				members = append(members, batchMember{id, boundary})
 			}
 			if card := c.card(id); card != nil {
@@ -231,7 +258,7 @@ func (c *batchChecker) checkUnits(p *BatchProposal) {
 				}
 			}
 		}
-		c.checkGroup("unit", unit.Label, uniqueStrings(unit.Cards), members, unit.Acceptance, unit.Evidence)
+		c.checkGroup("unit", unit.Label, uniqueBatchIDs(unit.Cards), members, unit.Acceptance, unit.Evidence)
 	}
 }
 
@@ -264,14 +291,14 @@ func (c *batchChecker) checkGroup(kind, label string, ids []string, members []ba
 	cited := map[string]bool{}
 	member := map[string]bool{}
 	for _, id := range ids {
-		member[id] = true
+		member[batchID(id)] = true
 	}
 	for _, item := range evidence {
-		if !member[item.Card] {
+		if !member[batchID(item.Card)] {
 			c.fail("evidence-foreign", label, "quotes %s, which is not part of this %s", item.Card, kind)
 			continue
 		}
-		cited[item.Card] = true
+		cited[batchID(item.Card)] = true
 		card := c.card(item.Card)
 		if card == nil {
 			continue
@@ -293,7 +320,7 @@ func (c *batchChecker) checkGroup(kind, label string, ids []string, members []ba
 		c.fail("acceptance-missing", label, "a %s with several cards needs their shared acceptance", kind)
 	}
 	for _, id := range ids {
-		if !cited[id] {
+		if !cited[batchID(id)] {
 			c.fail("evidence-missing", label, "no quote from %s supports this grouping", id)
 		}
 	}
@@ -331,12 +358,13 @@ func sameOptional(a, b *string) bool {
 
 func foldSpace(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-func uniqueStrings(values []string) []string {
+func uniqueBatchIDs(values []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(values))
 	for _, value := range values {
-		if !seen[value] {
-			seen[value] = true
+		key := batchID(value)
+		if !seen[key] {
+			seen[key] = true
 			out = append(out, value)
 		}
 	}
@@ -350,14 +378,14 @@ func (c *batchChecker) checkOrder(p *BatchProposal) {
 	for _, unit := range p.Units {
 		sequence = append(sequence, unit.Cards...)
 	}
-	sequence = uniqueStrings(sequence)
+	sequence = uniqueBatchIDs(sequence)
 
 	position := map[string]int{}
-	identity := map[string]*completionIndex{}
+	scheduled := map[*Card]string{}
 	for i, id := range sequence {
 		position[id] = i
 		if card := c.card(id); card != nil {
-			identity[id] = buildCompletionIndex([]*Card{card})
+			scheduled[card] = id
 		}
 	}
 
@@ -367,29 +395,21 @@ func (c *batchChecker) checkOrder(p *BatchProposal) {
 		if card == nil {
 			continue
 		}
-		var deps []string
+		if c.invalidDependencies[card] {
+			c.fail("dependency-invalid", id, "malformed depends-on or dependencies in %s", card.RepoRel())
+		}
 		for _, dep := range card.DependsOn {
-			// The completion index accepts any finished card carrying the id, so a
-			// shared id would pass while the intended prerequisite is still open.
-			if c.sharedID(dep) {
-				c.fail("dependency-ambiguous", id, "depends on %s, which several cards use as their id", dep)
+			matches := c.prerequisites(dep)
+			switch {
+			case len(matches) == 0:
+				c.fail("dependency-unknown", id, "depends on %s, which names no card on the board", dep)
+			case len(matches) > 1:
+				c.fail("dependency-ambiguous", id, "depends on %s, which names several cards", dep)
+			case cardFinished(matches[0]):
 				continue
-			}
-			deps = append(deps, dep)
-		}
-		gaps := c.index.gaps(deps)
-		for _, dep := range append(append([]string{}, gaps.Dangling...), gaps.CaseMismatch...) {
-			c.fail("dependency-unknown", id, "depends on %s, which names no card on the board", dep)
-		}
-		for _, dep := range gaps.Unmet {
-			scheduled := false
-			for _, other := range sequence {
-				if identity[other] != nil && identity[other].known.matches(dep) {
-					scheduled = true
-					edges[id] = append(edges[id], other)
-				}
-			}
-			if !scheduled {
+			case scheduled[matches[0]] != "":
+				edges[id] = append(edges[id], scheduled[matches[0]])
+			default:
 				c.fail("dependency-unscheduled", id, "depends on %s, which is unfinished and not scheduled", dep)
 			}
 		}
@@ -415,7 +435,7 @@ func (c *batchChecker) checkOrder(p *BatchProposal) {
 		c.fail("dependency-cycle", members[0], "cards depend on each other: %s", strings.Join(members, ", "))
 	}
 	for _, id := range sequence {
-		for _, dep := range uniqueStrings(edges[id]) {
+		for _, dep := range uniqueBatchIDs(edges[id]) {
 			// Inside a cycle no order is right, and the cycle is already reported.
 			if position[dep] >= position[id] && !reach[dep][id] {
 				c.fail("dependency-order", id, "must come after %s", dep)
@@ -424,18 +444,21 @@ func (c *batchChecker) checkOrder(p *BatchProposal) {
 	}
 }
 
-// sharedID reports whether several cards carry the id dep names, treating
-// zero-padded spellings as the same id.
-func (c *batchChecker) sharedID(dep string) bool {
-	dep = strings.TrimSuffix(strings.TrimSpace(dep), ".md")
-	norm := normalizeCardID(dep)
-	count := 0
-	for id, cards := range c.byID {
-		if id == dep || (norm != "" && normalizeCardID(id) == norm) {
-			count += len(cards)
+// A card ID takes precedence over a legacy filename. A filename prefix
+// alone cannot satisfy an ID or introduce another edge into the schedule.
+func (c *batchChecker) prerequisites(dep string) []*Card {
+	if name, ok := strings.CutPrefix(dep, "file:"); ok {
+		cards := c.byName[name]
+		if safeFileName.MatchString(name) && len(cards) == 1 && cards[0].ID == "" && closedFrontmatter(cards[0].Raw) {
+			return cards
 		}
+		return nil
 	}
-	return count > 1
+	stem := strings.TrimSuffix(dep, ".md")
+	if cards := c.byID[batchID(stem)]; len(cards) != 0 {
+		return cards
+	}
+	return c.byName[stem+".md"]
 }
 
 // reachableFrom returns every card start leads to. It holds start itself only
@@ -463,11 +486,11 @@ func (c *batchChecker) checkResidual(p *BatchProposal) {
 	receives := map[string][]batchMember{}
 	sources := map[string]bool{}
 	for _, source := range p.Residual {
-		if sources[source.ID] {
+		if sources[batchID(source.ID)] {
 			c.fail("card-duplicate", source.ID, "listed more than once in residual")
 			continue
 		}
-		sources[source.ID] = true
+		sources[batchID(source.ID)] = true
 		c.checkBoundaryDeclared(source.ID, source.BatchBoundary)
 		if card := c.resolve(source.ID); card != nil {
 			c.checkCriterionCoverage(source, len(card.Criteria()))
@@ -537,7 +560,7 @@ func (c *batchChecker) checkCriterionTarget(source ResidualSource, criterion Res
 	case ResidualLinked:
 		review.Cards = append(review.Cards, criterion.To)
 		c.report.ReviewUnits = append(c.report.ReviewUnits, review)
-		if criterion.To == source.ID {
+		if batchID(criterion.To) == batchID(source.ID) {
 			c.fail("criterion-target", source.ID, "criterion %d links back to its own card", criterion.Index)
 			return
 		}
@@ -553,20 +576,26 @@ func RenderBatchCheckJSON(w io.Writer, report *BatchCheckReport) error {
 }
 
 // RenderBatchCheckText writes the report for a person.
-func RenderBatchCheckText(w io.Writer, report *BatchCheckReport) {
+func RenderBatchCheckText(w io.Writer, report *BatchCheckReport) error {
+	var text strings.Builder
 	for _, v := range report.Violations {
-		fmt.Fprintf(w, "%s %s: %s\n", v.Code, v.Subject, v.Message)
+		fmt.Fprintf(&text, "%s %s: %s\n", v.Code, v.Subject, v.Message)
 	}
 	if report.Valid {
-		fmt.Fprintln(w, "structure: valid")
+		fmt.Fprintln(&text, "structure: valid")
 	} else {
-		fmt.Fprintf(w, "structure: %d violation(s)\n", len(report.Violations))
+		fmt.Fprintf(&text, "structure: %d violation(s)\n", len(report.Violations))
 	}
 	for _, unit := range report.ReviewUnits {
 		label := unit.Label
 		if unit.Criterion != 0 {
 			label = fmt.Sprintf("%s criterion %d", label, unit.Criterion)
 		}
-		fmt.Fprintf(w, "needs meaning review: %s %s (%s)\n", unit.Kind, label, strings.Join(unit.Cards, ", "))
+		fmt.Fprintf(&text, "needs meaning review: %s %s (%s)\n", unit.Kind, label, strings.Join(unit.Cards, ", "))
 	}
+	n, err := io.WriteString(w, text.String())
+	if err == nil && n != text.Len() {
+		return io.ErrShortWrite
+	}
+	return err
 }

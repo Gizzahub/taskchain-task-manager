@@ -9,6 +9,7 @@ import (
 )
 
 func TestTaskBatchCheckExitCodes(t *testing.T) {
+	t.Setenv("TASKS_DIR", "tasks")
 	root := t.TempDir()
 	write := func(rel, content string) string {
 		path := filepath.Join(root, rel)
@@ -29,6 +30,21 @@ func TestTaskBatchCheckExitCodes(t *testing.T) {
 	broken := write("broken.json", "{")
 	large := write("large.json", strings.Repeat(" ", maxBatchProposalBytes+1))
 	t.Chdir(root)
+
+	t.Run("equivalent board spellings", func(t *testing.T) {
+		var baseline string
+		for _, dir := range []string{"tasks", "./tasks", "tasks/", "././tasks//"} {
+			t.Setenv("TASKS_DIR", dir)
+			var out, errOut bytes.Buffer
+			if code := runTask([]string{"batch-check", good, "--json"}, &out, &errOut); code != 0 || out.Len() == 0 {
+				t.Fatalf("%s: exit=%d stdout=%s stderr=%s", dir, code, out.String(), errOut.String())
+			}
+			if baseline != "" && baseline != out.String() {
+				t.Fatalf("%s: %q differs from %q", dir, out.String(), baseline)
+			}
+			baseline = out.String()
+		}
+	})
 
 	for _, tc := range []struct {
 		name           string
@@ -62,11 +78,53 @@ func TestTaskBatchCheckExitCodes(t *testing.T) {
 			}
 		})
 	}
-	if err := os.RemoveAll(filepath.Join(root, "tasks")); err != nil {
+	for _, args := range [][]string{{good}, {bad}, {good, "--json"}, {"--help"}} {
+		var errOut bytes.Buffer
+		if code := runTask(append([]string{"batch-check"}, args...), failingWriter{}, &errOut); code != 1 || !strings.Contains(errOut.String(), "sink closed") {
+			t.Fatalf("args=%v exit=%d stderr=%s", args, code, errOut.String())
+		}
+	}
+	for _, args := range [][]string{{good}, {good, "--json"}} {
+		var errOut bytes.Buffer
+		if code := runTask(append([]string{"batch-check"}, args...), shortOnlyWriter{}, &errOut); code != 1 || !strings.Contains(errOut.String(), "short write") {
+			t.Fatalf("args=%v exit=%d stderr=%s", args, code, errOut.String())
+		}
+	}
+
+	checkBoardError := func(want string) {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		if code := runTask([]string{"batch-check", good}, &out, &errOut); code != 2 || out.Len() != 0 || !strings.Contains(errOut.String(), want) {
+			t.Fatalf("exit=%d stdout=%s stderr=%s", code, out.String(), errOut.String())
+		}
+	}
+	write("tasks/todo/002-b.md", "---\nid: TASK-2\ndepends-on: [\n---\n")
+	checkBoardError("read frontmatter")
+	if err := os.Remove("tasks/todo/002-b.md"); err != nil {
 		t.Fatal(err)
 	}
-	var out, errOut bytes.Buffer
-	if code := runTask([]string{"batch-check", good}, &out, &errOut); code != 2 {
-		t.Fatalf("missing board exit=%d want 2: %s", code, errOut.String())
+	if err := os.Symlink("todo", "tasks/alias.md"); err != nil {
+		t.Fatal(err)
 	}
+	checkBoardError("symlink")
+	if err := os.Remove("tasks/alias.md"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename("tasks", "board"); err != nil {
+		t.Fatal(err)
+	}
+	checkBoardError("open tasks tree")
+	if err := os.Symlink("board", "tasks"); err != nil {
+		t.Fatal(err)
+	}
+	checkBoardError("open tasks tree")
+	if err := os.Symlink(".", "team"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TASKS_DIR", "team/board")
+	checkBoardError("without symlinks")
+	t.Setenv("TASKS_DIR", "./team//board/")
+	checkBoardError("without symlinks")
+	t.Setenv("TASKS_DIR", "team/../board")
+	checkBoardError("parent traversal")
 }
