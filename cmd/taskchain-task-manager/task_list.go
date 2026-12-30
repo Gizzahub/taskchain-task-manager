@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -9,7 +10,7 @@ import (
 	"github.com/Gizzahub/taskchain-task-manager/internal/taskflow"
 )
 
-const listUsage = "usage: taskchain-task-manager task list [--status pending|in-progress|review|blocked|done|cancelled] [--priority P0|P1|P2|P3] [--category CATEGORY] [--kind task|issue|plan|backlog] [--state open|blocked|promoted|resolved] [--summary] [--json]"
+const listUsage = "usage: taskchain-task-manager task list [--origin-key KEY --json] [--status pending|in-progress|review|blocked|done|cancelled] [--priority P0|P1|P2|P3] [--category CATEGORY] [--kind task|issue|plan|backlog] [--state open|blocked|promoted|resolved] [--summary] [--json]"
 
 func taskList(args []string, out io.Writer) error {
 	opts, filter, err := parseTaskListArgs(args, out)
@@ -19,6 +20,16 @@ func taskList(args []string, out io.Writer) error {
 	root, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("get working directory: %w", err)
+	}
+	if opts.originKey != "" {
+		if !opts.asJSON || filter.Active() || opts.summary {
+			return usagef("--origin-key requires --json and no other filters or summary")
+		}
+		matches, err := taskflow.FindOrigin(root, opts.originKey)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(matches)
 	}
 	if !filter.Active() && !opts.summary {
 		if opts.asJSON {
@@ -41,9 +52,10 @@ func taskList(args []string, out io.Writer) error {
 }
 
 type listOpts struct {
-	asJSON  bool
-	summary bool
-	help    bool
+	originKey string
+	asJSON    bool
+	summary   bool
+	help      bool
 }
 
 func parseTaskListArgs(args []string, out io.Writer) (listOpts, taskflow.ListFilter, error) {
@@ -57,6 +69,13 @@ func parseTaskListArgs(args []string, out io.Writer) (listOpts, taskflow.ListFil
 			return listOpts{help: true}, filter, nil
 		case "--json":
 			opts.asJSON = true
+		case "--origin-key":
+			value, err := flagValue(args, i)
+			if err != nil || value == "" || opts.originKey != "" {
+				return opts, filter, usagef("--origin-key requires one nonempty key")
+			}
+			opts.originKey = value
+			i++
 		case "--summary":
 			opts.summary = true
 		case "--status", "--priority", "--category", "--kind", "--state":

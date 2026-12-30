@@ -17,11 +17,11 @@ import (
 // taskUsage is the noun's one-line contract, shown when the noun itself is
 // mistyped. Per-subcommand misuse is reported by the subcommand, at the exit
 // code the pinned reference gives that subcommand's own refusals.
-const taskUsage = "usage: taskchain-task-manager task <list|new|move|archive|resolve|change-id|validate|lint|preflight|gate|gate-evidence|criterion-plan|criterion-verify|criterion-bind|criterion-run-pytest|criterion-attest-pytest|review-receipt|doctor|board|work|recommend|batch-check|promote|issue-promote|plan-promote|backlog-promote|todo-run|doing-resume|review-run|blocked-recover|done-finalize|done-finalize-all|cleanup|maintenance|reconcile|run-doctor|run-start|run-status|run-list|run-handoff-plan|run-finish|run-recover|run-abort|run-close|run-settle|run-discard|integration> ..."
+const taskUsage = "usage: taskchain-task-manager task <list|new|report-route|move|archive|resolve|change-id|validate|lint|preflight|gate|gate-evidence|criterion-plan|criterion-verify|criterion-bind|criterion-run-pytest|criterion-attest-pytest|review-receipt|doctor|board|work|recommend|batch-check|promote|issue-promote|plan-promote|backlog-promote|todo-run|doing-resume|review-run|blocked-recover|done-finalize|done-finalize-all|cleanup|maintenance|reconcile|run-doctor|run-start|run-status|run-list|run-handoff-plan|run-finish|run-recover|run-abort|run-close|run-settle|run-discard|integration> ..."
 
 // taskCommandList is the unknown-command diagnostic. It names every command
 // this noun dispatches, in the same order as taskUsage.
-const taskCommandList = "list, new, move, archive, resolve, change-id, validate, lint, preflight, gate, gate-evidence, criterion-plan, criterion-verify, criterion-bind, criterion-run-pytest, criterion-attest-pytest, review-receipt, doctor, board, work, recommend, batch-check, promote, issue-promote, plan-promote, backlog-promote, todo-run, doing-resume, review-run, blocked-recover, done-finalize, done-finalize-all, cleanup, maintenance, reconcile, run-doctor, run-start, run-status, run-list, run-handoff-plan, run-finish, run-recover, run-abort, run-close, run-settle, run-discard, integration"
+const taskCommandList = "list, new, report-route, move, archive, resolve, change-id, validate, lint, preflight, gate, gate-evidence, criterion-plan, criterion-verify, criterion-bind, criterion-run-pytest, criterion-attest-pytest, review-receipt, doctor, board, work, recommend, batch-check, promote, issue-promote, plan-promote, backlog-promote, todo-run, doing-resume, review-run, blocked-recover, done-finalize, done-finalize-all, cleanup, maintenance, reconcile, run-doctor, run-start, run-status, run-list, run-handoff-plan, run-finish, run-recover, run-abort, run-close, run-settle, run-discard, integration"
 
 // runTask dispatches the CE-parity `task` noun. The pinned reference splits
 // its refusals two ways, and the split is preserved here: what the caller
@@ -40,7 +40,7 @@ func runTask(args []string, out, errOut io.Writer) int {
 	// TASKS_DIR redirects the whole noun at another corpus; an absolute value
 	// is refused once here so no subcommand can silently read an empty board.
 	// validate --staged reads the Git index and ignores TASKS_DIR.
-	if !validateStagedIgnoresTasksDir(args) {
+	if args[0] != "report-route" && !validateStagedIgnoresTasksDir(args) {
 		if _, err := taskflow.ResolveTasksDir(); err != nil {
 			fmt.Fprintln(errOut, "Error: "+err.Error())
 			return 2
@@ -51,6 +51,8 @@ func runTask(args []string, out, errOut io.Writer) int {
 	switch args[0] {
 	case "integration":
 		err = taskIntegration(ctx, args[1:], out)
+	case "report-route":
+		err = taskReportRoute(args[1:], out)
 	case "list":
 		err = taskList(args[1:], out)
 	case "new":
@@ -212,7 +214,13 @@ func taskNew(ctx context.Context, args []string, out io.Writer) error {
 	}
 	// Validate what was written rather than trusting the writer: the creator
 	// and the validator are two readings of one contract.
-	verdict, err := validateWrittenCard(ctx, root, result.Path)
+	existing := result.ExistingVerdict != nil
+	var verdict taskflow.ValidationResult
+	if existing {
+		verdict = *result.ExistingVerdict
+	} else {
+		verdict, err = validateWrittenCard(ctx, root, result.Path)
+	}
 	if err != nil {
 		return fmt.Errorf("validate %s after writing it: %w", result.Path, err)
 	}
@@ -221,7 +229,11 @@ func taskNew(ctx context.Context, args []string, out io.Writer) error {
 			return err
 		}
 	} else {
-		fmt.Fprintf(out, "✅ Created %s (%s)\n", result.Path, result.ID)
+		if existing {
+			fmt.Fprintf(out, "✅ Exists %s (%s): origin-key already on the board; nothing created\n", result.Path, result.ID)
+		} else {
+			fmt.Fprintf(out, "✅ Created %s (%s)\n", result.Path, result.ID)
+		}
 		for _, e := range verdict.Errors {
 			fmt.Fprintf(out, "   ❌ %s: %s\n", e.Field, e.Message)
 		}
@@ -232,7 +244,7 @@ func taskNew(ctx context.Context, args []string, out io.Writer) error {
 			fmt.Fprintln(out, "   next: replace the placeholder criterion with real ones, each bound with `| verify:`")
 		}
 	}
-	if !verdict.Valid() {
+	if !verdict.Valid() && !existing {
 		return fmt.Errorf("%s was written but does not validate", result.Path)
 	}
 	return nil
@@ -249,6 +261,16 @@ func parseTaskNewArgs(args []string, out io.Writer) (taskflow.NewCardOptions, bo
 			return opts, false, nil
 		case arg == "--json":
 			asJSON = true
+		case arg == "--origin-key":
+			value, err := flagValue(args, i)
+			if err != nil || value == "" || strings.HasPrefix(value, "--") {
+				return opts, false, usagef("--origin-key needs a value; omit the flag for an unkeyed create")
+			}
+			if opts.OriginKey != "" {
+				return opts, false, usagef("--origin-key may be specified once")
+			}
+			opts.OriginKey = value
+			i++
 		case arg == "--discovered-in":
 			value, err := flagValue(args, i)
 			if err != nil {
@@ -279,7 +301,7 @@ func parseTaskNewArgs(args []string, out io.Writer) (taskflow.NewCardOptions, bo
 				continue
 			}
 			if strings.HasPrefix(arg, "-") {
-				return opts, false, usagef("unknown argument %s (valid: --id, --title, --slug, --type, --priority, --effort, --exec-tier, --agent, --criterion, --discovered-in, --json, --help, -h)", arg)
+				return opts, false, usagef("unknown argument %s (valid: --id, --title, --slug, --type, --priority, --effort, --exec-tier, --agent, --criterion, --discovered-in, --origin-key, --json, --help, -h)", arg)
 			}
 			if opts.Kind != "" {
 				return opts, false, usagef("one kind only; got %q and %q", opts.Kind, arg)
@@ -339,6 +361,7 @@ func flagValue(args []string, i int) (string, error) {
 // verdict the prose prints, so a script gating on either sees one truth.
 func printNewCardJSON(out io.Writer, result *taskflow.NewCardResult, verdict taskflow.ValidationResult) error {
 	payload := struct {
+		Existing bool     `json:"existing"`
 		Path     string   `json:"path"`
 		ID       string   `json:"id"`
 		Kind     string   `json:"kind"`
@@ -346,7 +369,7 @@ func printNewCardJSON(out io.Writer, result *taskflow.NewCardResult, verdict tas
 		Errors   []string `json:"errors"`
 		Warnings []string `json:"warnings"`
 	}{
-		Path: result.Path, ID: result.ID, Kind: result.Kind,
+		Existing: result.ExistingVerdict != nil, Path: result.Path, ID: result.ID, Kind: result.Kind,
 		Valid: verdict.Valid(), Errors: []string{}, Warnings: []string{},
 	}
 	for _, e := range verdict.Errors {
@@ -474,4 +497,36 @@ func printTaskLinkUpdate(out io.Writer, prefix string, update taskflow.LinkUpdat
 			fmt.Fprintf(out, "%s  %s:%d\n", prefix, inbound.Path, line)
 		}
 	}
+}
+
+func taskReportRoute(args []string, out io.Writer) error {
+	const usage = "usage: taskchain-task-manager task report-route [--json]"
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		fmt.Fprintln(out, usage)
+		return nil
+	}
+	if len(args) > 1 || (len(args) == 1 && args[0] != "--json") {
+		return usagef("%s", usage)
+	}
+	r, err := taskflow.ReadReportRoute(".")
+	if err != nil {
+		return err
+	}
+	if len(args) == 1 {
+		return json.NewEncoder(out).Encode(r)
+	}
+	if r.Route == nil {
+		fmt.Fprintln(out, "UNDECLARED\nnext: report that ce-tasks.yaml declares no issue-reporting; do not guess a route")
+		return nil
+	}
+	fmt.Fprintf(out, "DECLARED route=%s\n", *r.Route)
+	switch *r.Route {
+	case "board":
+		fmt.Fprintln(out, "writer:", *r.Writer)
+	case "none":
+		fmt.Fprintln(out, "next: report findings to the user; this repository declares no tracker")
+	default:
+		fmt.Fprintf(out, "tracker: %s\nexternal-write: %s\n", *r.Tracker, *r.ExternalWrite)
+	}
+	return nil
 }

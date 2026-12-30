@@ -119,7 +119,7 @@ func FindCards(root string, excludeArchive bool) ([]*Card, error) {
 // FindCardsIn walks the board rooted at tasksDir — the directory TASKS_DIR
 // redirects the walk at — with the same card exclusions as FindCards.
 func FindCardsIn(root, tasksDir string, excludeArchive bool) ([]*Card, error) {
-	return findCardsInWithPolicy(root, tasksDir, excludeArchive, nil, false)
+	return findCardsInWithPolicy(root, tasksDir, excludeArchive, nil, false, false)
 }
 
 // FindCardsWithPolicy walks cards using an already authority-bound policy.
@@ -127,7 +127,7 @@ func FindCardsIn(root, tasksDir string, excludeArchive bool) ([]*Card, error) {
 // declared role is never parsed as a card. Callers resolve the policy through
 // ActiveBoardPolicy; this function deliberately accepts no raw policy bytes.
 func FindCardsWithPolicy(root string, excludeArchive bool, policy boardpolicy.Policy) ([]*Card, error) {
-	return findCardsInWithPolicy(root, tasksDirName(), excludeArchive, &policy, false)
+	return findCardsInWithPolicy(root, tasksDirName(), excludeArchive, &policy, false, false)
 }
 
 // FindCardsAdopted walks the board and does not bind in-board receipt files
@@ -136,15 +136,16 @@ func FindCardsAdopted(root string, excludeArchive bool, profile receiptpath.Prof
 	if !profile.Selected() {
 		return nil, errors.New("receipt profile is not selected")
 	}
-	return findCardsInWithPolicy(root, tasksDirName(), excludeArchive, nil, true)
+	return findCardsInWithPolicy(root, tasksDirName(), excludeArchive, nil, true, false)
 }
 
-func findCardsInWithPolicy(root, tasksDir string, excludeArchive bool, policy *boardpolicy.Policy, skipReceipts bool) ([]*Card, error) {
+func findCardsInWithPolicy(root, tasksDir string, excludeArchive bool, policy *boardpolicy.Policy, skipReceipts, strict bool) ([]*Card, error) {
 	tasksPath := filepath.Join(root, tasksDir)
+	strict = strict || (policy != nil && policy.FileRolesEnabled())
 	var cards []*Card
 	err := filepath.WalkDir(tasksPath, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if policy != nil && policy.FileRolesEnabled() {
+			if strict {
 				return err
 			}
 			return nil // unreadable entries are not cards
@@ -154,7 +155,7 @@ func findCardsInWithPolicy(root, tasksDir string, excludeArchive bool, policy *b
 			return nil
 		}
 		name := d.Name()
-		if policy != nil && policy.FileRolesEnabled() && d.Type()&os.ModeSymlink != 0 {
+		if strict && d.Type()&os.ModeSymlink != 0 {
 			return fmt.Errorf("refuse symlink while reading opted-in board: %s", filepath.ToSlash(relToTasks))
 		}
 		if d.IsDir() {
@@ -188,7 +189,7 @@ func findCardsInWithPolicy(root, tasksDir string, excludeArchive bool, policy *b
 			return nil
 		}
 		card, readErr := ReadCardIn(root, tasksDir, filepath.ToSlash(relToTasks))
-		if policy != nil && policy.FileRolesEnabled() && readErr != nil {
+		if strict && readErr != nil {
 			return fmt.Errorf("read card %s: %w", filepath.ToSlash(relToTasks), readErr)
 		}
 		if readErr != nil || card == nil {
@@ -197,10 +198,7 @@ func findCardsInWithPolicy(root, tasksDir string, excludeArchive bool, policy *b
 		cards = append(cards, card)
 		return nil
 	})
-	if err != nil && (policy == nil || !policy.FileRolesEnabled()) && !os.IsNotExist(err) {
-		return cards, err
-	}
-	if err != nil && policy != nil && policy.FileRolesEnabled() {
+	if err != nil && (strict || !os.IsNotExist(err)) {
 		return cards, err
 	}
 	return cards, nil
