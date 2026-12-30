@@ -274,6 +274,16 @@ func TestFileRoleBundleResumeAfterBoardDrift(t *testing.T) {
 				if _, err := PublishBundle(dir, raw, BundleOptions{}); err == nil || !strings.Contains(err.Error(), "explicit resume") {
 					t.Fatalf("implicit resume: %v", err)
 				}
+				changed := bytes.Replace(raw, []byte(`"First"`), []byte(`"Changed"`), 1)
+				if bytes.Equal(raw, changed) {
+					t.Fatal("request mutation did not apply")
+				}
+				if _, err := PublishBundle(dir, changed, BundleOptions{Resume: true}); err == nil || !strings.Contains(err.Error(), "different immutable content") {
+					t.Fatalf("same ID with changed pending request: %v", err)
+				}
+				if !reflect.DeepEqual(before, boardBytes(t, dir)) {
+					t.Fatal("changed request mutated the pending board")
+				}
 				fresh, _ := bundleFixture(t)
 				fresh.RequestID = strings.Repeat("b", 32)
 				fresh.Batch.ID = "BATCH-" + strings.Repeat("b", 32)
