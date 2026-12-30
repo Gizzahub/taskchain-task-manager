@@ -73,6 +73,11 @@ func (s *Service) Start(ctx context.Context, task, kind string, resume bool, pur
 	waited := errors.Is(err, errMutationLockExists)
 	if waited {
 		unlock, err = store.lockWait(ctx, s.lockContentionWait(), contentionPoll)
+		// The wait can be canceled before its first acquisition attempt.
+		// Preserve contention already observed by Start in that case.
+		if !errors.Is(err, errMutationLockExists) && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+			err = errors.Join(err, errMutationLockExists)
+		}
 	}
 	if err != nil {
 		return s.lockRefusal(ctx, store, task, err, "inspect the mutation lock with run-doctor")

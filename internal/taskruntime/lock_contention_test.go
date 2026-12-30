@@ -106,6 +106,25 @@ func TestContentionReleasedWithinBoundSucceeds(t *testing.T) {
 	}
 }
 
+func TestContentionStartCanceledAfterFirstAcquisitionAttempt(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w, svc, body := contendedWorld(t, func(call int, _ string) bool {
+		if call == 2 { // start preflight, then the first acquisition
+			cancel()
+		}
+		return true
+	})
+	before := w.executions()
+	res := svc.Start(ctx, "sample-task", TypeFeat, true)
+	if res.Status != StatusBlocked || !strings.Contains(res.Reason, "canceled") || res.Lock == nil || res.Lock.PID != 4242 {
+		t.Fatalf("missing cancellation or holder: %+v", res)
+	}
+	if mustText(t, newStateStore(w.common).lockPath()) != body || w.executions() != before {
+		t.Fatal("canceled start changed the lock or execution")
+	}
+}
+
 func TestContentionCancellationLeavesHolder(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
