@@ -18,6 +18,14 @@ const (
 )
 
 type TransitionRequest struct{ ID, Owner, Token, RequestID, From, To string }
+
+// ReviewGuard binds a review request to board-relative slash paths, the raw
+// source bytes and the active policy. Both digests use lowercase hexadecimal.
+type ReviewGuard struct {
+	Source, Target             string
+	SourceSHA256, PolicyDigest string
+}
+
 type TransitionResult struct {
 	RequestID string                   `json:"requestId"`
 	ID        string                   `json:"id"`
@@ -64,6 +72,16 @@ func Transition(dir string, req TransitionRequest) (TransitionResult, error) {
 	return transitionWithStep(dir, req, nil)
 }
 
+// TransitionToReview starts a fresh doing-to-review transition only if the
+// guarded snapshot still matches under the board lock. Use Recover for a
+// recorded request, including one interrupted after journal publication.
+func TransitionToReview(dir string, req TransitionRequest, guard ReviewGuard) (TransitionResult, error) {
+	if req.From != "doing" || req.To != "review" {
+		return TransitionResult{}, errors.New("guarded transition requires doing to review")
+	}
+	return executeTransitionWithGuard(dir, req, false, nil, &guard)
+}
+
 // transitionWithStep is package-private so crash-boundary tests can inject a
 // deterministic interruption without a process-global hook.
 func transitionWithStep(dir string, req TransitionRequest, step func(string) error) (TransitionResult, error) {
@@ -74,7 +92,11 @@ func Recover(dir string, req TransitionRequest) (TransitionResult, error) {
 	return executeTransition(dir, req, true, nil)
 }
 
-func executeTransition(dir string, req TransitionRequest, recoverOnly bool, step func(string) error) (result TransitionResult, err error) {
+func executeTransition(dir string, req TransitionRequest, recoverOnly bool, step func(string) error) (TransitionResult, error) {
+	return executeTransitionWithGuard(dir, req, recoverOnly, step, nil)
+}
+
+func executeTransitionWithGuard(dir string, req TransitionRequest, recoverOnly bool, step func(string) error, guard *ReviewGuard) (result TransitionResult, err error) {
 	if err := validateTransitionIdentity(req); err != nil {
 		return result, err
 	}
@@ -96,6 +118,9 @@ func executeTransition(dir string, req TransitionRequest, recoverOnly bool, step
 	for _, rec := range j.Records {
 		if rec.RequestID != req.RequestID {
 			continue
+		}
+		if guard != nil {
+			return result, errors.New("transition request ID already recorded; use Recover with the original request")
 		}
 		if !sameTransition(rec, req) {
 			return result, errors.New("request ID already used by different transition")
@@ -122,7 +147,7 @@ func executeTransition(dir string, req TransitionRequest, recoverOnly bool, step
 	if err != nil {
 		return result, err
 	}
-	rec, err := prepareTransition(r, entries, req, policy, j.PolicyDigest)
+	rec, err := prepareTransition(r, entries, req, policy, j.PolicyDigest, guard)
 	if err != nil {
 		return result, err
 	}
@@ -221,7 +246,7 @@ func transitionResult(rec transitionRecord) TransitionResult {
 	return TransitionResult{RequestID: rec.RequestID, ID: rec.ID, From: rec.From, To: rec.To, Path: rec.Target, Status: outputvocab.Completed}
 }
 
-func prepareTransition(r *os.Root, entries []Entry, req TransitionRequest, policy boardpolicy.Policy, digest string) (transitionRecord, error) {
+func prepareTransition(r *os.Root, entries []Entry, req TransitionRequest, policy boardpolicy.Policy, digest string, guard *ReviewGuard) (transitionRecord, error) {
 	entries, err := schedulingEntries(r, entries)
 	if err != nil {
 		return transitionRecord{}, err
@@ -305,5 +330,28 @@ func prepareTransition(r *os.Root, entries []Entry, req TransitionRequest, polic
 	if err := validateTransitionRecordWithPolicy(rec, policy); err != nil {
 		return transitionRecord{}, err
 	}
+	if guard != nil {
+		if err := guard.check(rec, doc.View().ID, policy); err != nil {
+			return transitionRecord{}, err
+		}
+	}
 	return rec, nil
+}
+
+func (guard ReviewGuard) check(rec transitionRecord, cardID string, policy boardpolicy.Policy) error {
+	if cardID != rec.ID || guard.Source != rec.Source || guard.Target != rec.Target {
+		return errors.New("review guard does not match card ID or transition paths")
+	}
+	if guard.SourceSHA256 != bytesDigest(rec.Original) {
+		return errors.New("review guard does not match source bytes")
+	}
+	// Legacy journals omit the digest even though the default policy applies.
+	digest, err := policy.Digest()
+	if err != nil {
+		return err
+	}
+	if guard.PolicyDigest != digest {
+		return errors.New("review guard does not match active policy")
+	}
+	return nil
 }

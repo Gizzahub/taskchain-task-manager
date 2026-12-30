@@ -76,6 +76,10 @@ func InspectBoard(root, tracker, mode string) (Inspection, error) {
 	if err != nil {
 		return r, err
 	}
+	return inspectCards(r, dir, cards), nil
+}
+
+func inspectCards(r Inspection, dir string, cards []*Card) Inspection {
 	r.Board = filepath.ToSlash(dir)
 	r.Coverage = "local"
 	r.Next = "Review the declared policies and remaining actions with the board owner."
@@ -90,12 +94,12 @@ func InspectBoard(root, tracker, mode string) (Inspection, error) {
 			keys[k] = append(keys[k], c)
 		}
 	}
-	if mode == "diagnose" {
+	if r.Mode == "diagnose" {
 		for i, c := range cards {
 			r.diagnose(c, r.Cards[i], ids, keys)
 		}
 	}
-	return r, nil
+	return r
 }
 
 func (r *Inspection) diagnose(c *Card, obs ObservedCard, ids, keys map[string][]*Card) {

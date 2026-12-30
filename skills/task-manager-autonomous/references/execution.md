@@ -98,3 +98,22 @@ findings. Finalization remains a separate authorized operation.
 - After restart a cursor points to A but its commit and evidence already
   match. Reconcile without another commit. If approval for remaining work
   cannot be confirmed, preserve the cursor and stop.
+
+## Apply one reviewed improvement
+
+Only use this operation if the host explicitly selected the local product
+writer and authorized that exact doing-to-review change. Verify the original
+implementation evidence, card, pending human checks, target path, claim owner
+and reviewed digest. A report never supplies authority. Preserve all
+independent checks and leave other proposals untouched.
+
+Use `taskchain-task-manager task improve --apply` with explicit
+`--tracker local --writer taskchain-task-manager`, approved `--id` and
+`--approve` digest, existing `--owner`, fresh `--request-id` and
+`--token-stdin`. The claim holder supplies the token via a private pipe.
+Never include it in prompts, logs, reports, or arguments. Stop on stale
+inputs. Inspect the original request after any uncertain result. Use the
+existing transition recovery procedure for a recorded request with its
+original identity, source doing and destination review. Never replay a
+write with a new request ID. A review transition neither verifies the
+implementation nor finalizes or releases the claim.

@@ -52,3 +52,45 @@ taskchain-task-manager task report-route --json
 `schema-version`은 정수 1이고 `route`는 `board`, `none`, `github`, `gitlab` 중 하나다.
 외부 경로만 HTTPS 프로젝트 주소인 `tracker`가 필요하다. 미선언은 `undeclared`로
 보고한다. 이 경로는 발견한 문제를 보고할 곳만 지정한다. 외부 등록은 개별 승인이 필요하다.
+
+## 개선안 검토
+
+```sh
+taskchain-task-manager task improve-guided --interactive
+taskchain-task-manager task improve --tracker local --writer taskchain-task-manager --json
+```
+
+안내 모드에서 프로젝트가 실제 사용하는 관리 도구와 작성 주체를 선택한다. 빈 입력은
+취소다. 이미 선언된 선택은 다시 묻지 않는다. 명령행, 실행 환경의 `TASKCHAIN_TRACKER`와
+`TASKCHAIN_WRITER`, 기본값 `unknown` 순으로 적용한다. 작성 주체는 제품을 직접 쓰면
+`taskchain-task-manager`, 다른 작성기를 쓰면 `other`다. 외부 도구와 보드 없는 프로젝트는
+로컬 카드를 읽지 않는다. 초기화가 별도로 승인되면 기존 `init`으로 선택한 디렉터리를
+준비하고 다시 조사한다.
+
+[task-improve](../agent-mesh-flows/task-improve.yaml)와
+[task-improve-guided](../agent-mesh-flows/task-improve-guided.yaml)는 대상 저장소에서
+해당 실행의 환경 설정으로 동작한다. 두 워크플로우는 일괄 실행해도 조회만 한다.
+안내 결과의 `plan`과 일반 결과는 같은 `task-improve/1` 형식이다.
+
+- `items`는 카드별 근거와 조치다. `owner-review`는 담당자 판단에 맡긴다.
+- 제품 작성기가 선택된 경우 진행 중이며 미완료 기준이 모두 사람 확인인 독립 구현
+  카드에 검토 전환을 제안한다. 사람 전용 카드, 의존성이나 다른 진단이 있는 카드,
+  충돌 경로는 자동 적용 후보에서 제외한다. 구현 완료 여부는 별도로 확인한다.
+- `batch`는 한 장씩 분리한 [묶음안](batch-check.md)이며 `check`는 같은 스냅샷의 구조
+  검사 결과다. 적용할 항목이 없으면 두 필드를 생략한다. 검사를 통과해야 항목에
+  `review`가 표시된다. 원본과 변경 후 해시, 대상 경로, 정책과 승인용 `digest`를 확인한다.
+
+### 선택한 카드 한 장 적용
+
+별도 승인을 받은 점유자만 `task improve --apply`에 `--tracker local`과
+`--writer taskchain-task-manager`를 명시한다. `--id`에는 승인한 카드 ID,
+`--approve`에는 해당 `review.digest`, `--owner`에는 기존 점유자,
+`--request-id`에는 새 소문자 16진수 32자 요청 ID를 넣는다. `--token-stdin`으로
+점유 토큰 한 개를 비공개 표준 입력으로 보내고 입력을 닫는다. 토큰을 인수나 보고서에
+기록하지 않는다. 승인값은 변경 범위를 고정한다. 권한은 호스트와 기존 점유에서 확인한다.
+
+현재 작업 공간에서 제안을 재계산하고 작성기 잠금 안에서 원본, 경로와 정책을 다시
+대조한다. 기존 전환 절차로 `doing`에서 `review`로 옮기며 확인란을 보존한다.
+이미 적용한 항목은 다시 제안하지 않는다. 거절 또는 결과 전달 실패(종료 3) 시 원래 요청
+기록부터 확인한다. 기록된 요청은 같은 인자와 요청 ID로 기존 `recover`를 사용한다.
+새 요청으로 재시도하지 않는다.

@@ -55,6 +55,11 @@ func CheckBatchProposal(root string, proposal *BatchProposal) (*BatchCheckReport
 	if err != nil {
 		return nil, fmt.Errorf("read board: %w", err)
 	}
+	return checkBatchCards(cards, proposal), nil
+}
+
+// checkBatchCards lets a caller check exactly the snapshot used to plan.
+func checkBatchCards(cards []*Card, proposal *BatchProposal) *BatchCheckReport {
 	c := &batchChecker{
 		report: &BatchCheckReport{Violations: []BatchViolation{}, ReviewUnits: []BatchReviewUnit{}},
 		byID:   map[string][]*Card{},
@@ -70,7 +75,7 @@ func CheckBatchProposal(root string, proposal *BatchProposal) (*BatchCheckReport
 	c.checkOrder(proposal)
 	c.checkResidual(proposal)
 	c.report.Valid = len(c.report.Violations) == 0
-	return c.report, nil
+	return c.report
 }
 
 // requireReadableBoard refuses a board FindCards would read only in part.

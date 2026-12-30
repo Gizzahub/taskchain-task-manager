@@ -9,13 +9,13 @@ ci:
     steps:
       - name: routing
         environment: {GOMAXPROCS: "1"}
-        run: go test -p=1 -mod=readonly ./cmd/skill-bundle ./internal/taskstore -run '^Test(Compact|QueueSeparates|QueueHumanAssignment)'
+        run: go test -p=1 -mod=readonly ./cmd/skill-bundle ./internal/taskstore -run '^Test(Improve|Compact|QueueSeparates|QueueHumanAssignment)'
       - name: migration
         environment: {GOMAXPROCS: "1"}
         run: go test -p=1 -mod=readonly ./internal/card ./internal/cardid ./internal/githistory ./cmd/taskchain-task-manager -run 'Test(Migration|PlanMigration|Import|Scan|Parse)'
       - name: work-view
         environment: {GOMAXPROCS: "1"}
-        run: go test -p=1 -mod=readonly ./internal/dvaqueue ./internal/taskflow ./cmd/taskchain-task-manager -run '^Test(BoardInspection|TaskReportRoute|ReportTracker|OriginKey|IntakeRefuses|TaskOriginKey|TaskNewOriginKey|WorkView|DVAQueue|PickCommandRefusals)'
+        run: go test -p=1 -mod=readonly ./internal/dvaqueue ./internal/taskflow ./cmd/taskchain-task-manager -run '^Test(Improve|BoardInspection|TaskReportRoute|ReportTracker|OriginKey|IntakeRefuses|TaskOriginKey|TaskNewOriginKey|WorkView|DVAQueue|PickCommandRefusals)'
         depends_on: [migration]
       - name: claims
         environment: {GOMAXPROCS: "1"}

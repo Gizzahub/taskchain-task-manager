@@ -12,7 +12,7 @@ A report or plan never writes, claims work or authorizes execution.
 
 - Look up cards across declared boards with [workspace](../../../skills/task-manager-workspace/SKILL.md).
   For a no-write request use workspace-context. A coordinated query takes a lock.
-- For board discovery, diagnosis, a filing check or maintenance proposal, use
+- For board discovery, diagnosis, guided setup or improvement proposals, use
   [board audit](../../../skills/task-manager-intake/references/audit.md).
 - Find gaps with [discovery](../../../skills/task-manager-discovery/SKILL.md).
 - Before registration, [classify the next action](../../../skills/task-manager-intake/references/classification.md).
