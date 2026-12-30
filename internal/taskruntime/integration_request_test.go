@@ -27,6 +27,50 @@ func (p requestTestProvider) RunBound(ctx context.Context, dir, target string, n
 	return p.Run(ctx, dir, target, noFetch)
 }
 
+func TestRequestContentionBeforeAndAfterProvider(t *testing.T) {
+	for _, phase := range []string{"before", "after"} {
+		t.Run(phase, func(t *testing.T) {
+			w := newEndWorld(t)
+			svc := w.service()
+			svc.provider = requestTestProvider{w.provider}
+			svc.WithContentionWait(20 * time.Millisecond)
+			svc.finishRelockWait = 20 * time.Millisecond
+			store := newStateStore(w.common)
+			var before string
+			hold := func() {
+				unlock, err := store.lock()
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(unlock)
+				before = w.receipts()
+			}
+			wantState, wantCode, wantRuns := integrationqueue.Failed, 1, 0
+			wantReason := "task runtime mutation lock exists"
+			if phase == "before" {
+				hold()
+			} else {
+				w.provider.onRun = hold
+				wantState, wantCode, wantRuns = integrationqueue.Running, 3, 1
+				wantReason = "could not be reacquired"
+			}
+			out := svc.Execute(context.Background(), requestForWorld(w))
+			if out.State != wantState || out.ExitCode != wantCode || w.provider.runs != wantRuns || !strings.Contains(out.Reason, wantReason) {
+				t.Fatalf("outcome=%+v calls=%d", out, w.provider.runs)
+			}
+			if w.receipts() != before {
+				t.Fatal("contention changed the receipt ledger")
+			}
+			if phase == "after" {
+				latest, err := store.latestReceipts()
+				if err != nil || latest[w.execution.Task].Status != StatusFinishing {
+					t.Fatalf("lost FINISHING claim: %+v err=%v", latest, err)
+				}
+			}
+		})
+	}
+}
+
 func TestRequestLateReceiptCASCannotBecomeKnownRefusal(t *testing.T) {
 	w := newEndWorld(t)
 	svc := w.service()

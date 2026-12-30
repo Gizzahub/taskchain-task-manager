@@ -11,6 +11,7 @@ type startReadiness struct {
 	owner        Owner
 	worktreeRoot string
 	warnings     []string
+	observedLock bool
 }
 
 // startPreflight checks identity, declaration and dependencies. It leaves the
@@ -37,7 +38,7 @@ func (s *Service) startPreflight(ctx context.Context, task string) (startReadine
 		res := response(StatusBlocked, task, err.Error(), "declare this host in worktree-roots")
 		return startReadiness{}, &res
 	}
-	return startReadiness{owner: owner, worktreeRoot: root, warnings: doctor.Warnings}, nil
+	return startReadiness{owner: owner, worktreeRoot: root, warnings: doctor.Warnings, observedLock: doctor.Lock != nil && !doctor.Lock.Reclaimable}, nil
 }
 
 // Start creates one execution. An unfinished execution is never handed back
@@ -77,8 +78,8 @@ func (s *Service) Start(ctx context.Context, task, kind string, resume bool, pur
 		return s.lockRefusal(ctx, store, task, err, "inspect the mutation lock with run-doctor")
 	}
 	defer unlock()
-	if waited {
-		// The first preflight describes the state before the wait.
+	if waited || ready.observedLock {
+		// A holder may have released the lock between diagnosis and acquisition.
 		if ready, refused = s.startPreflight(ctx, task); refused != nil {
 			return *refused
 		}

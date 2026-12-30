@@ -29,17 +29,19 @@ func (s *Service) lockContentionWait() time.Duration {
 func (s *Service) lockRefusal(ctx context.Context, store stateStore, task string, err error, next string) Response {
 	const unchanged = "this command changed nothing"
 	switch {
-	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
+	case ctx.Err() != nil && errors.Is(err, ctx.Err()) && errors.Is(err, errMutationLockExists):
 		res := response(StatusBlocked, task, "waiting for the task runtime mutation lock was canceled: "+ctx.Err().Error(), unchanged+"; run the same command again")
 		res.Lock = store.heldLock(s.now())
 		return res
-	case errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, context.DeadlineExceeded) && errors.Is(err, errMutationLockExists):
 		lock := store.heldLock(s.now())
 		res := response(StatusBlocked, task,
 			fmt.Sprintf("%s: %s; waited %s for %s", errMutationLockExists, store.lockPath(), s.lockContentionWait(), describeHolder(lock)),
 			unchanged+"; run the same command again after the holder finishes; if it does not finish, inspect the mutation lock with run-doctor")
 		res.Lock = lock
 		return res
+	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
+		return response(StatusBlocked, task, "mutation lock acquisition stopped: "+err.Error(), unchanged+"; run the same command again")
 	default:
 		return response(StatusBlocked, task, err.Error(), next)
 	}

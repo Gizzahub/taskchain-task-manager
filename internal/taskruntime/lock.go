@@ -328,26 +328,33 @@ func lockHost() string {
 func (s stateStore) lockWait(ctx context.Context, wait, poll time.Duration) (func(), error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
+	return waitForLock(ctx, poll, s.lock)
+}
+
+func waitForLock(ctx context.Context, poll time.Duration, acquire func() (func(), error)) (func(), error) {
+	// A slow store call may consume the deadline without encountering a holder.
+	var contention error
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, errors.Join(err, contention)
 		}
-		unlock, err := s.lock()
+		unlock, err := acquire()
 		if err == nil {
 			if canceled := ctx.Err(); canceled != nil {
 				unlock()
-				return nil, canceled
+				return nil, errors.Join(canceled, contention)
 			}
 			return unlock, nil
 		}
 		if !errors.Is(err, errMutationLockExists) {
 			return nil, err
 		}
+		contention = errMutationLockExists
 		timer := time.NewTimer(poll)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return nil, ctx.Err()
+			return nil, errors.Join(ctx.Err(), contention)
 		case <-timer.C:
 		}
 	}

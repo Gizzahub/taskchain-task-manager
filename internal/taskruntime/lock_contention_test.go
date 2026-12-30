@@ -2,11 +2,13 @@ package taskruntime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -133,41 +135,63 @@ func TestContentionDoesNotWaitForReclaimFailure(t *testing.T) {
 	}
 }
 
-// The doctor probe is call 1 and the first lock attempt is call 2. Releasing
-// at call 2 makes Start wait once and then repeat its checks under the lock.
+func TestSlowLockAcquisitionDoesNotReportContention(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), defaultContentionWait)
+		defer cancel()
+		released := false
+		unlock, err := waitForLock(ctx, contentionPoll, func() (func(), error) {
+			// Model a successful store call that returns after the wait budget.
+			<-ctx.Done()
+			return func() { released = true }, nil
+		})
+		if unlock != nil || !released || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errMutationLockExists) {
+			t.Fatalf("unlock returned=%v released=%v err=%v", unlock != nil, released, err)
+		}
+		res := (&Service{}).lockRefusal(context.Background(), stateStore{}, "sample-task", err, "inspect storage")
+		if res.Status != StatusBlocked || res.Lock != nil || !strings.Contains(res.Reason, "deadline exceeded") || strings.Contains(res.Reason, "lock exists") || strings.Contains(res.Reason, "holder") {
+			t.Fatalf("slow acquisition reported contention: %+v", res)
+		}
+	})
+}
+
+// The doctor probe is call 1 and the first acquisition probe is call 2.
+// A release at either point requires a fresh check under the acquired lock.
 func TestStartRepeatsPreflightAfterWaiting(t *testing.T) {
-	for _, broken := range []bool{false, true} {
-		t.Run(fmt.Sprintf("config broken %v", broken), func(t *testing.T) {
-			var w *endWorld
-			var svc *Service
-			w, svc, _ = contendedWorld(t, func(call int, path string) bool {
-				if call != 2 {
-					return true
-				}
-				if broken {
-					if err := os.WriteFile(filepath.Join(w.root, ConfigFile), []byte("schema-version: ["), 0o644); err != nil {
+	for _, releaseAt := range []int{1, 2} {
+		for _, broken := range []bool{false, true} {
+			t.Run(fmt.Sprintf("release at %d/config broken %v", releaseAt, broken), func(t *testing.T) {
+				var w *endWorld
+				var svc *Service
+				w, svc, _ = contendedWorld(t, func(call int, path string) bool {
+					if call != releaseAt {
+						return true
+					}
+					if broken {
+						if err := os.WriteFile(filepath.Join(w.root, ConfigFile), []byte("schema-version: ["), 0o644); err != nil {
+							t.Error(err)
+						}
+					}
+					if err := os.Remove(path); err != nil {
 						t.Error(err)
 					}
+					return true
+				})
+				before := w.executions()
+				want := StatusActive
+				if broken {
+					want = StatusBlocked
 				}
-				if err := os.Remove(path); err != nil {
-					t.Error(err)
+				if res := svc.Start(context.Background(), "sample-task", TypeFeat, true); res.Status != want {
+					t.Fatalf("want %s, response=%+v", want, res)
 				}
-				return true
+				if w.executions() != before {
+					t.Fatal("start changed the recorded execution")
+				}
+				if _, err := os.Stat(newStateStore(w.common).lockPath()); !os.IsNotExist(err) {
+					t.Fatalf("lock remains: %v", err)
+				}
 			})
-			before := w.executions()
-			want := StatusActive
-			if broken {
-				want = StatusBlocked
-			}
-			if res := svc.Start(context.Background(), "sample-task", TypeFeat, true); res.Status != want {
-				t.Fatalf("want %s, response=%+v", want, res)
-			}
-			if w.executions() != before {
-				t.Fatal("start changed the recorded execution")
-			}
-			if _, err := os.Stat(newStateStore(w.common).lockPath()); !os.IsNotExist(err) {
-				t.Fatalf("lock remains: %v", err)
-			}
-		})
+		}
 	}
 }

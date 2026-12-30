@@ -110,6 +110,9 @@ func TestFinishClaimRelockTimeoutAndCancellationLeaveClaim(t *testing.T) {
 			if code != 3 || r.Receipt != nil || r.Execution == nil || len(r.Diagnostics) == 0 || !strings.Contains(r.Reason, "reacquired") {
 				t.Fatalf("code %d response %+v", code, r)
 			}
+			if r.Lock == nil || r.Lock.Path != store.lockPath() || r.Lock.PID != os.Getpid() || r.Lock.Host != lockHost() || r.Lock.Reclaimable {
+				t.Fatalf("missing or incorrect relock holder: %+v", r.Lock)
+			}
 			want := "deadline exceeded"
 			if mode == "cancel" {
 				want = "context canceled"

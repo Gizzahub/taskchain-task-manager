@@ -58,10 +58,12 @@ func (s *Service) doctor(ctx context.Context, observeLock bool) Response {
 	if lock, err := store.lockInfo(s.now()); err == nil && lock.Reclaimable {
 		res.Lock = &lock
 		res.Warnings = append(res.Warnings, fmt.Sprintf("mutation lock %s names dead pid %d on this host; the next mutating command reclaims it", store.lockPath(), lock.PID))
-	} else if err == nil && observeLock {
-		res.Status, res.Reason, res.NextAction = StatusBlocked, "stale or active mutation lock: "+store.lockPath(), "inspect the lock owner; do not delete it automatically"
+	} else if err == nil {
 		res.Lock = &lock
-		return res
+		if observeLock {
+			res.Status, res.Reason, res.NextAction = StatusBlocked, "stale or active mutation lock: "+store.lockPath(), "inspect the lock owner; do not delete it automatically"
+			return res
+		}
 	}
 	receipts, receiptErr := store.latestReceipts()
 	if err := receiptErr; err != nil {
