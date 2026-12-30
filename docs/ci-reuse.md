@@ -45,9 +45,20 @@ CI에서는 기존 race 검사 한 번에 `-count=1 -json`을 적용한다. 테�
 
 ## 이전 버전의 쓰기 차단 확인
 
-전체 검사 전에 정책 도입 직전(`451e15d`)과 정책 개정 도입 직전(`94661e6`)의 CLI를
-각각 빌드한다. 두 커밋이 현재 이력에 없거나 빌드에 실패하면 검사를 중단한다.
-같은 전체 검사에서 `TestPolicyLegacyBinaryBarrier`와 `TestPolicyRevisionLegacyBinaryBarrier`가
-이 실행 파일로 이전 버전의 동작을 확인한다. 결과를 재사용할 때는 원본 실행에서 확인한다.
-로컬에서는 각각 `TASKCHAIN_POLICY_LEGACY_BINARY`와 `TASKCHAIN_REVISION_LEGACY_BINARY`를
-지정하지 않으면 해당 검사를 건너뛴다.
+전체 검사 전에 고정한 커밋에서 CLI를 빌드한다. 커밋이 현재 이력에 없거나 빌드에
+실패하면 검사를 중단한다. 같은 race 검사에서 `internal/taskstore`의 호환성 테스트가
+각 실행 파일을 사용한다. 재사용한 실행은 원본 결과를 확인한다.
+
+| 확인할 변경 | 변경 전 CLI 커밋 |
+|---|---|
+| 번들 게시, 정책 도입, 유지보수 반복 | `3b92943`, `451e15d`, `0b4eeb6` |
+| 저장 프로토콜 도입, 종류 이동 | `0cdebd7`, `35a674d` |
+| 정책 개정, 모듈 도입 | `94661e6`, `994d9bc` |
+| 모듈별 번들 목적지와 복구 | `452b5a9` 하나를 공유 |
+| 보관 작업의 저장 프로토콜 v2·v3·v4 호환성 | `8940969`, `e7aeee7`, `2c7245a` |
+
+전체 커밋 ID와 테스트별 환경 변수는 [워크플로](../.github/workflows/check.yml)에서 확인한다.
+로컬에서는 실행 파일을 지정하지 않은 검사를 건너뛴다. 예를 들어
+`TestPolicyLegacyBinaryBarrier`에는 `TASKCHAIN_POLICY_LEGACY_BINARY`가 필요하다.
+외부 도구인 gz-git을 따로 지정해야 하는 `TestIntegrationRequestNativeRecovery`는
+이전 버전의 제품 CLI로 실행할 수 없다.

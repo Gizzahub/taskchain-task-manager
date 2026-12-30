@@ -44,7 +44,7 @@ jobs:
           go install github.com/ScriptonBasestar/dva/cmd/dva@71c37c57a7b975014670211fa059aa93e0b3aba5
           test -x "$GOBIN/dva"
           echo "$GOBIN" >> "$GITHUB_PATH"
-      - name: Build pre-policy and pre-revision writers
+      - name: Build historical taskstore writers
         if: steps.prior.outputs.source_run == ''
         shell: bash
         run: |
@@ -56,14 +56,33 @@ jobs:
             git archive "$commit" | tar -xf - -C "$source"
             (cd "$source" && GOWORK=off go build -mod=readonly -o "$RUNNER_TEMP/$name" ./cmd/taskchain-task-manager)
           }
+          build_writer 3b9294398a8dc728f746aa9e4f536ffe20275c83 pre-bundle
           build_writer 451e15d56720a0a3ca186b5808b00b5d452e1623 pre-policy
+          build_writer 0b4eeb6045a1339935d91d2aa5f4ffa33b7bc9fd pre-iteration
+          build_writer 0cdebd72290272af17518666877ed215dbc8e442 pre-storage
+          build_writer 35a674dce13df4852b0bea2ade361db430e223e4 storage-v1
           build_writer 94661e640972b7fef152f1ba7b88c0b28922cbec pre-revision
+          build_writer 994d9bc59aad23e0f14cdc0d9ef0d64fcfde0569 pre-module
+          build_writer 452b5a9ac0ffaf02fd9ed5dc3619b04d133b0b81 module
+          build_writer 89409694a810675e87a65dc14f86bdad47038f5e storage-v2
+          build_writer e7aeee715259f4e5ad58298d3c32953c2c3cae39 storage-v3
+          build_writer 2c7245a7a9bf47af3afbf0002f914f34f681590a storage-v4
       - name: Run dva ci full
         if: steps.prior.outputs.source_run == ''
         id: full
         env:
+          TASKCHAIN_LEGACY_BINARY: ${{ runner.temp }}/pre-bundle
           TASKCHAIN_POLICY_LEGACY_BINARY: ${{ runner.temp }}/pre-policy
+          TASKCHAIN_ITERATION_LEGACY_BINARY: ${{ runner.temp }}/pre-iteration
+          TASKCHAIN_STORAGE_LEGACY_BINARY: ${{ runner.temp }}/pre-storage
+          TASKCHAIN_RELOCATION_LEGACY_BINARY: ${{ runner.temp }}/storage-v1
           TASKCHAIN_REVISION_LEGACY_BINARY: ${{ runner.temp }}/pre-revision
+          TASKCHAIN_MODULE_LEGACY_BINARY: ${{ runner.temp }}/pre-module
+          TASKCHAIN_MODULE_BUNDLE_LEGACY_BINARY: ${{ runner.temp }}/module
+          TASKCHAIN_MODULE_REPAIR_LEGACY_BINARY: ${{ runner.temp }}/module
+          TASKCHAIN_ARCHIVE_LEGACY_BINARY: ${{ runner.temp }}/storage-v2
+          TASKCHAIN_ARCHIVE_V3_BINARY: ${{ runner.temp }}/storage-v3
+          TASKCHAIN_ARCHIVE_V4_BINARY: ${{ runner.temp }}/storage-v4
           TASKCHAIN_TEST_REPORT: ${{ runner.temp }}/go-tests.jsonl
         run: dva ci full
       - name: Upload Go test results
