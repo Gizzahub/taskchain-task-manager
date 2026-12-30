@@ -57,8 +57,11 @@ Stop the whole run and report at once, instead of excluding one card, when:
 
 A card check lets the run move to the next card. It does not approve integration.
 
-Pass the required checks and independent review for each integration unit
-before integrating it. Reduce the number of runs by declaring wider units.
+Name the owners of implementation, verification and integration when delegating.
+Pass the required checks and [independent review](review.md) for each unit
+before integrating it. If the candidate or target changes, confirm
+[review coverage](review.md#when-the-candidate-or-target-moves) again.
+Reduce the number of runs by declaring wider units.
 Never skip a required check or move it after integration, even when the final
 verification repeats the same command.
 

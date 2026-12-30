@@ -7,8 +7,10 @@ explicit local card. Check the returned action, zone, identity and approved
 procedure. Selection alone does not start a review, apply a verdict or move
 a card. Stop on a mismatched handoff or an unavailable source.
 
-1. Bind the review to the exact candidate, base, affected paths and original
-   criteria. Confirm the reviewer is independent of the implementation.
+1. Confirm the current candidate and target before spending a review attempt.
+   Record the base, affected paths, original criteria and whether the review
+   covers the whole change or only a repair since a named earlier review.
+   Confirm the reviewer is independent of the implementation.
    Check the host's required prechecks and prior attempts before starting.
 2. Inspect the change, each criterion, supplied evidence and required
    regressions. Distinguish an observed failure from missing or stale proof.
@@ -28,3 +30,14 @@ CARD` produces the canonical card digest and tool identity on stdout. It
 does not perform a review or establish delivery. Recheck the subject before
 recording it. Use [disposition](disposition.md) only for separately requested
 recovery or finalization.
+
+## When the candidate or target moves
+
+Ask the host to validate existing evidence against the new pair before reuse.
+Keep findings and attempts already spent. Recheck only the coverage the host
+requires. If the next review exceeds the allowance, report the missing scope
+and the condition for resuming it.
+
+For example, a host may recognize an unchanged series of patches after a
+rebase but bind a repair review to one commit. If it rejects that review,
+matching patches alone cannot extend the verdict to the rebased series.
