@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -197,8 +198,14 @@ func validateStagedIgnoresTasksDir(args []string) bool {
 	return false
 }
 
+const taskNewFlags = "--id, --title, --slug, --type, --priority, --effort, --exec-tier, --agent, --criterion, --discovered-in, --origin-key, --next-action, --json, --help, -h"
+
 func taskNew(ctx context.Context, args []string, out io.Writer) error {
-	opts, asJSON, err := parseTaskNewArgs(args, out)
+	opts, asJSON, err := parseTaskNewArgs(args)
+	if errors.Is(err, flag.ErrHelp) {
+		_, err = fmt.Fprintf(out, "usage: taskchain-task-manager task new <task|issue|plan|backlog> --title <title> [options]\noptions: %s\n--next-action: work creates a card; monitor, drill, human, verification, decision and wait are refused before reservation.\n", taskNewFlags)
+		return err
+	}
 	if err != nil {
 		return err
 	}
@@ -255,15 +262,14 @@ func taskNew(ctx context.Context, args []string, out io.Writer) error {
 	return nil
 }
 
-func parseTaskNewArgs(args []string, out io.Writer) (taskflow.NewCardOptions, bool, error) {
+func parseTaskNewArgs(args []string) (taskflow.NewCardOptions, bool, error) {
 	var opts taskflow.NewCardOptions
 	asJSON := false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
 		case arg == "--help" || arg == "-h":
-			fmt.Fprintln(out, taskUsage)
-			return opts, false, nil
+			return opts, false, flag.ErrHelp
 		case arg == "--json":
 			asJSON = true
 		case arg == "--next-action":
@@ -316,7 +322,7 @@ func parseTaskNewArgs(args []string, out io.Writer) (taskflow.NewCardOptions, bo
 				continue
 			}
 			if strings.HasPrefix(arg, "-") {
-				return opts, false, usagef("unknown argument %s (valid: --id, --title, --slug, --type, --priority, --effort, --exec-tier, --agent, --criterion, --discovered-in, --origin-key, --json, --help, -h)", arg)
+				return opts, false, usagef("unknown argument %s (valid: %s)", arg, taskNewFlags)
 			}
 			if opts.Kind != "" {
 				return opts, false, usagef("one kind only; got %q and %q", opts.Kind, arg)

@@ -219,3 +219,28 @@ func TestIntakeRefusesWaitEvenOnExistingWork(t *testing.T) {
 		t.Fatal(err, string(after))
 	}
 }
+
+func TestIntakeRefusesWritesOnHelp(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TASKS_DIR", "tasks")
+	initGitRepo(t)
+	for _, args := range [][]string{
+		{"new", "--help"},
+		{"new", "task", "--title", "Example", "--help", "--next-action", "wait"},
+		{"new", "issue", "--title", "Example", "--next-action", "work", "--json", "-h"},
+		{"new", "task", "--title", "Example", "--id", "TASK-001", "-h"},
+	} {
+		code, out, diag := runTaskOut(t, args...)
+		if code != 0 || diag != "" || !strings.HasPrefix(out, "usage:") || !strings.Contains(out, "--next-action") || strings.Contains(out, "Created") {
+			t.Fatalf("%q: %d %q %q", args, code, out, diag)
+		}
+	}
+	if code, out, diag := runTaskOut(t, "new", "task", "--bogus"); code != 2 || out != "" || !strings.Contains(diag, "--next-action") {
+		t.Fatalf("unknown flag: %d %q %q", code, out, diag)
+	}
+	for _, path := range []string{"tasks", ".git/ce/card-id-reservations"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("help touched %s: %v", path, err)
+		}
+	}
+}
