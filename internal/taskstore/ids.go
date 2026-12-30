@@ -321,6 +321,9 @@ func ReserveIDs(dir string, ids []string, adopt bool) (result ReservationResult,
 	if err != nil {
 		return result, err
 	}
+	if err := admitFreshBoard(r); err != nil {
+		return result, err
+	}
 	if err := shared.publish(ledger); err != nil {
 		return result, err
 	}
