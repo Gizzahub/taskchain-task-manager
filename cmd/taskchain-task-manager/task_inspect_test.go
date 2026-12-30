@@ -186,3 +186,21 @@ func TestBoardInspectionBrokenMappingDoesNotSupplyIdentity(t *testing.T) {
 		t.Fatal(r.Findings)
 	}
 }
+
+func TestBoardInspectionHelpScope(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, mode := range []string{"discover", "diagnose"} {
+		var out, diag bytes.Buffer
+		if code := runTask([]string{mode, "--help"}, &out, &diag); code != 0 || diag.Len() != 0 {
+			t.Fatalf("%s help: %d %s", mode, code, diag.String())
+		}
+		for _, hint := range []string{"Read-only", "TASKCHAIN_TRACKER", "archived cards"} {
+			if !strings.Contains(out.String(), hint) {
+				t.Errorf("%s help missing %q", mode, hint)
+			}
+		}
+		if strings.Contains(out.String(), "missing dependency") != (mode == "diagnose") {
+			t.Errorf("unexpected diagnostic guidance for %s: %s", mode, out.String())
+		}
+	}
+}

@@ -17,6 +17,11 @@ func taskInspect(mode string, args []string, out, errOut io.Writer) int {
 		switch args[i] {
 		case "--help", "-h":
 			fmt.Fprintf(out, "taskchain-task-manager task %s [--tracker local|external|none|unknown] [--json]\n", mode)
+			fmt.Fprintln(out, "Read-only. The default tracker is unknown (top-level names only) unless TASKCHAIN_TRACKER is set.")
+			fmt.Fprintln(out, "Use --tracker local only for a confirmed local board. Local inspection includes archived cards.")
+			if mode == "diagnose" {
+				fmt.Fprintln(out, "Check coverage and card paths before acting. A missing dependency may have been closed or merged into another card.")
+			}
 			return 0
 		case "--json":
 		case "--tracker":

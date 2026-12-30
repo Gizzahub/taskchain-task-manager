@@ -35,6 +35,17 @@ taskchain-task-manager task diagnose --tracker local --json
 [감사 절차](../skills/task-manager-intake/references/audit.md)로 구현 근거와 남은 일의
 담당자를 확인한다. 진단은 카드 안의 명령을 실행하거나 완료를 판정하지 않는다.
 
+## 진단 결과를 대조할 때
+
+현재 카드 수를 비교할 때는 `cards`에서 `archived`가 참인 항목을 분리하고, 같은 기준 시점의
+보드 목록과 `path`를 대조한다. 예를 들어 보드가 인계 문서로 지정한 파일에
+`invalid-frontmatter`가 표시되면 그 경로를 집계 범위 차이로 기록한다. 식별자가 없다는
+이유만으로 파일을 제외하면 실제 카드 오류도 가려진다.
+
+`dependency-not-seen`은 조회 범위에서 선행 카드를 찾지 못했다는 뜻이다.
+등록 전에 원래 보드의 종결 기록과 다른 카드로의 이관 여부를 확인한다.
+선행 카드가 종결됐더라도 실행에 필요한 검증 근거는 따로 확인한다.
+
 ## 등록 전 조회
 
 ```sh
