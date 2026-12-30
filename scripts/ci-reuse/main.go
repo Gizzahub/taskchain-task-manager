@@ -35,7 +35,7 @@ type job struct {
 	Steps                    []step
 }
 
-func candidate(runs []run, repoID, currentID int64, sha string) (run, bool) {
+func selectPair(runs []run, repoID, currentID int64, sha string) (run, run, bool) {
 	var current, prior run
 	for _, r := range runs {
 		if r.ID <= 0 || r.Workflow <= 0 || r.Repository.ID != repoID || r.HeadRepository.ID != repoID || r.SHA != sha || r.Event != "push" || r.Path != ".github/workflows/check.yml" {
@@ -48,10 +48,68 @@ func candidate(runs []run, repoID, currentID int64, sha string) (run, bool) {
 		}
 	}
 	// Never fall back to an older green run after a more recent failed attempt.
-	return prior, repoID > 0 && currentID > 0 && len(sha) == 40 && current.ID == currentID &&
+	return current, prior, repoID > 0 && currentID > 0 && len(sha) == 40 && current.ID == currentID &&
 		current.Attempt == 1 && prior.ID > 0 && prior.ID < current.ID && prior.Workflow == current.Workflow &&
-		prior.Attempt > 0 && prior.Status == "completed" && prior.Conclusion == "success" &&
-		!prior.Updated.IsZero() && !current.Created.Before(prior.Updated)
+		prior.Attempt > 0 && !prior.Created.IsZero() && prior.Created.Before(current.Created)
+}
+
+func active(r run) bool {
+	return r.Attempt == 1 && r.Conclusion == "" && (r.Status == "queued" || r.Status == "in_progress")
+}
+
+func successful(r run) bool {
+	return r.Status == "completed" && r.Conclusion == "success" && !r.Updated.Before(r.Created)
+}
+
+type runList struct {
+	Total int   `json:"total_count"`
+	Runs  []run `json:"workflow_runs"`
+}
+
+type jobList struct {
+	Total int `json:"total_count"`
+	Jobs  []job
+}
+
+// Observe a single producer. A new run or attempt can never inherit the
+// evidence (or the waiting window) of the one we started watching.
+func lookup(repoID, currentID int64, sha string, api func(string, any) bool, wait func() bool) int64 {
+	read := func() (run, run, bool) {
+		var list runList
+		if !api("workflows/check.yml/runs?event=push&per_page=100&head_sha="+sha, &list) || list.Total != len(list.Runs) {
+			return run{}, run{}, false
+		}
+		return selectPair(list.Runs, repoID, currentID, sha)
+	}
+	current, prior, ok := read()
+	if !ok || !(active(prior) || successful(prior) && !prior.Updated.After(current.Created)) {
+		return 0
+	}
+	refresh := func() (run, bool) {
+		c, r, ok := read()
+		return r, ok && c.Created.Equal(current.Created) && r.ID == prior.ID && r.Attempt == prior.Attempt &&
+			r.Workflow == prior.Workflow && r.Branch == prior.Branch && r.Created.Equal(prior.Created)
+	}
+	for active(prior) {
+		if !wait() {
+			return 0
+		}
+		next, valid := refresh()
+		if !valid {
+			return 0
+		}
+		prior = next
+	}
+	var result jobList
+	if !successful(prior) || !api(fmt.Sprintf("runs/%d/attempts/%d/jobs", prior.ID, prior.Attempt), &result) ||
+		result.Total != 1 || !ranFull(prior, result.Jobs) {
+		return 0
+	}
+	// A retry can start between reading the run and reading its old jobs.
+	if latest, valid := refresh(); !valid || !successful(latest) || !latest.Updated.Equal(prior.Updated) {
+		return 0
+	}
+	return prior.ID
 }
 
 func ranFull(r run, jobs []job) bool {
@@ -77,24 +135,23 @@ func main() {
 	if os.Getenv("GITHUB_EVENT_NAME") != "push" || os.Getenv("GITHUB_REF") != "refs/heads/develop" || os.Getenv("GITHUB_RUN_ATTEMPT") != "1" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	api := func(path string, dst any) bool {
-		data, err := exec.CommandContext(ctx, "gh", "api", "repos/{owner}/{repo}/actions/"+path).Output()
-		return err == nil && json.Unmarshal(data, dst) == nil
+		request, stop := context.WithTimeout(ctx, 20*time.Second)
+		defer stop()
+		data, err := exec.CommandContext(request, "gh", "api", "repos/{owner}/{repo}/actions/"+path).Output()
+		return err == nil && json.Unmarshal(data, dst) == nil && request.Err() == nil
 	}
-	var list struct {
-		Runs []run `json:"workflow_runs"`
+	wait := func() bool {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(30 * time.Second):
+			return true
+		}
 	}
-	if !api("workflows/check.yml/runs?event=push&head_sha="+sha, &list) {
-		return
-	}
-	r, ok := candidate(list.Runs, repoID, currentID, sha)
-	if !ok {
-		return
-	}
-	var result struct{ Jobs []job }
-	if api(fmt.Sprintf("runs/%d/attempts/%d/jobs", r.ID, r.Attempt), &result) && ranFull(r, result.Jobs) {
-		fmt.Println(r.ID)
+	if id := lookup(repoID, currentID, sha, api, wait); id != 0 {
+		fmt.Println(id)
 	}
 }
