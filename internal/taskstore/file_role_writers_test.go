@@ -505,3 +505,66 @@ func TestFileRoleEvidenceAdmissionAndReplay(t *testing.T) {
 		})
 	}
 }
+
+func TestFileRoleGuardedReviewRecovery(t *testing.T) {
+	t.Parallel()
+	for _, version := range []int{4, 5} {
+		for _, phase := range []string{"fresh", "after-journal", "after-target", "after-source", "after-receipt"} {
+			t.Run(fmt.Sprintf("v%d/%s", version, phase), func(t *testing.T) {
+				dir, req, guard, raw := improveReviewFixture(t)
+				policy := writerRolePolicy(t, version)
+				bindWriterRoleFixture(t, dir, policy)
+				digest, err := policy.Digest()
+				if err != nil {
+					t.Fatal(err)
+				}
+				guard.PolicyDigest = digest
+				if phase != "fresh" {
+					stop := errors.New("synthetic review interruption")
+					_, err := executeTransitionWithGuard(dir, req, false, func(at string) error {
+						if at == phase {
+							return stop
+						}
+						return nil
+					}, &guard)
+					if !errors.Is(err, stop) {
+						t.Fatalf("guarded publication did not reach %s: %v", phase, err)
+					}
+				}
+
+				const stray = "external file\r\n"
+				discoveryFile(t, dir, "unassigned.txt", stray)
+				before := boardBytes(t, dir)
+				reason := "Recover"
+				if phase == "fresh" {
+					reason = "file-role admission"
+				}
+				if _, err := TransitionToReview(dir, req, guard); err == nil || !strings.Contains(err.Error(), reason) {
+					t.Fatalf("expected refusal with %q, got %v", reason, err)
+				}
+				if !reflect.DeepEqual(before, boardBytes(t, dir)) {
+					t.Fatal("guarded refusal changed the board")
+				}
+				if phase == "fresh" {
+					return
+				}
+
+				result, err := Recover(dir, req)
+				if err != nil || result.Status != "completed" || result.Path != guard.Target {
+					t.Fatalf("recover original review: %+v, %v", result, err)
+				}
+				want := bytes.Replace(raw, []byte("[~] In Progress"), []byte("[>] Review"), 1)
+				got, err := os.ReadFile(filepath.Join(dir, guard.Target))
+				if err != nil || !bytes.Equal(got, want) {
+					t.Fatalf("review target: %q, %v", got, err)
+				}
+				if _, err := os.Lstat(filepath.Join(dir, guard.Source)); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("review source remains: %v", err)
+				}
+				if got, err := os.ReadFile(filepath.Join(dir, "unassigned.txt")); err != nil || string(got) != stray {
+					t.Fatalf("unassigned file: %q, %v", got, err)
+				}
+			})
+		}
+	}
+}
