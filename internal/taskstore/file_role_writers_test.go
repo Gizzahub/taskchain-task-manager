@@ -319,3 +319,82 @@ func TestFileRoleBundleResumeAfterBoardDrift(t *testing.T) {
 		}
 	}
 }
+
+func TestFileRoleArchiveAdmissionAndRecovery(t *testing.T) {
+	t.Parallel()
+	for _, version := range []int{4, 5} {
+		for _, op := range []string{"archive", "legacy-adoption"} {
+			t.Run(string(rune('0'+version))+"/"+op, func(t *testing.T) {
+				var dir string
+				var raw []byte
+				var req ArchiveRequest
+				var legacy LegacyArchiveRequest
+				if op == "archive" {
+					dir, req, raw = archiveWriterFixture(t)
+				} else {
+					dir, legacy, raw = legacyArchiveWriterFixture(t)
+					req = legacy.ArchiveRequest
+				}
+				bindWriterRoleFixture(t, dir, writerRolePolicy(t, version))
+				start := func(step func(string) error) (ArchiveResult, error) {
+					if op == "archive" {
+						return archiveWithStep(dir, req, true, false, step)
+					}
+					return legacyArchiveWithStep(dir, legacy, true, false, step)
+				}
+				const extra = "unexpected.bin"
+				discoveryFile(t, dir, extra, "untracked\r\n")
+				before := boardBytes(t, dir)
+				if _, err := start(nil); err == nil || !strings.Contains(err.Error(), "file-role admission") || !strings.Contains(err.Error(), extra) {
+					t.Fatalf("fresh request did not reject undeclared file: %v", err)
+				}
+				if !reflect.DeepEqual(before, boardBytes(t, dir)) {
+					t.Fatal("rejected archive changed the board or adopted storage")
+				}
+				if err := os.Remove(filepath.Join(dir, extra)); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := start(repairStopAt("after-archive-journal")); err == nil || !strings.Contains(err.Error(), "stop at after-archive-journal") {
+					t.Fatalf("failed to reach pending archive: %v", err)
+				}
+				discoveryFile(t, dir, extra, "new file\r\n")
+				pending := boardBytes(t, dir)
+				var err error
+				if op == "archive" {
+					changed := req
+					changed.Owner = "other"
+					_, err = RecoverArchive(dir, changed)
+				} else {
+					changed := legacy
+					changed.ApproveCompletion = true
+					_, err = RecoverLegacyArchive(dir, changed)
+				}
+				if err == nil || !strings.Contains(err.Error(), "exact original request") || !reflect.DeepEqual(pending, boardBytes(t, dir)) {
+					t.Fatalf("changed request did not preserve the pending archive: %v", err)
+				}
+
+				var result ArchiveResult
+				if op == "archive" {
+					result, err = RecoverArchive(dir, req)
+				} else {
+					result, err = RecoverLegacyArchive(dir, legacy)
+				}
+				if err != nil || result.Status != "completed" || result.RequestID != req.RequestID || result.CompletionEligible != (op == "archive") {
+					t.Fatalf("recovery=%+v err=%v", result, err)
+				}
+				const target = "_archive/done/TASK-1.md"
+				if got, err := os.ReadFile(filepath.Join(dir, target)); err != nil || result.Target != target || !bytes.Equal(got, raw) {
+					t.Fatalf("archived card %s = %q, %v", result.Target, got, err)
+				}
+				completed := boardBytes(t, dir)
+				if completed[extra] != pending[extra] {
+					t.Fatal("recovery changed an unrelated file")
+				}
+				replay, err := start(nil)
+				if err != nil || replay.RequestID != req.RequestID || replay.Status != result.Status || replay.CompletionEligible != result.CompletionEligible || !reflect.DeepEqual(completed, boardBytes(t, dir)) {
+					t.Fatalf("completed replay=%+v err=%v", replay, err)
+				}
+			})
+		}
+	}
+}
