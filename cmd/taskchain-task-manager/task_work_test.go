@@ -59,6 +59,58 @@ func TestWorkViewCLI(t *testing.T) {
 	assertSameFiles(t, before, worktreeFiles(t))
 }
 
+func TestWorkViewEmptySession(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		withTodo bool
+	}{
+		{"empty board", false},
+		{"ordinary todo", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv("TASKS_DIR", "board")
+			if err := os.Mkdir("board", 0755); err != nil {
+				t.Fatal(err)
+			}
+			if tc.withTodo {
+				writeCardFile(t, "board/todo/001-example.md", "---\nid: TASK-001\ntitle: Example\n---\n")
+			}
+			before := worktreeFiles(t)
+			read := func(args ...string) []struct{ ID, State string } {
+				t.Helper()
+				var out, diag bytes.Buffer
+				if code := runTask(args, &out, &diag); code != 0 {
+					t.Fatalf("%v: %s", args, diag.String())
+				}
+				var result struct {
+					OutputVersion int
+					Work          []struct{ ID, State string }
+				}
+				if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+					t.Fatal(err)
+				}
+				if result.OutputVersion != 1 || result.Work == nil {
+					t.Fatalf("%v: expected version 1 with a work array, got %s", args, out.String())
+				}
+				return result.Work
+			}
+			if rows := read("work", "session", "--json"); len(rows) != 0 {
+				t.Fatalf("unexpected session rows: %+v", rows)
+			}
+			rows := read("board", "--work", "--json")
+			if tc.withTodo {
+				if len(rows) != 1 || rows[0].ID != "TASK-001" || rows[0].State != "todo" {
+					t.Fatalf("expected ordinary todo on board: %+v", rows)
+				}
+			} else if len(rows) != 0 {
+				t.Fatalf("unexpected board rows: %+v", rows)
+			}
+			assertSameFiles(t, before, worktreeFiles(t))
+		})
+	}
+}
+
 func TestWorkViewDVACommand(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
