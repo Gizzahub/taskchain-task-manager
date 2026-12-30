@@ -123,10 +123,12 @@ for the final verification.
   approved-wave mode the same failure would stop before D.
 - **Shared decision.** A and E both wait for the same permission. Finish C and D,
   then ask one question that lists A and E as affected and B as waiting on A.
-- **Final verification fails.** The cause is D, with one attempt left. Repair D,
-  pass its required checks and rerun the failed check with the affected range.
-  Report the first failure and the later pass. With no attempt left, leave D
-  incomplete and revert it or raise a decision.
+- **Final verification fails.** D caused the failure. With one attempt left
+  for D and enough overall budget for repair and verification, repair D, pass
+  its required checks and rerun the failed check with the affected range.
+  Report the first failure and the later pass. If either limit prevents this,
+  leave D incomplete, revert within the granted permissions or raise a decision,
+  and report the failed candidate and conditions for resume.
 - **Budget spent.** A, B, C and D each pass on their second attempt, which spends
   the eight unreserved attempts before E starts. Report E as budget spent, then
   still run the final verification from the reserved share.
