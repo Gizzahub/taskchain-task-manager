@@ -78,6 +78,46 @@ func TestStateSelection(t *testing.T) {
 	}
 }
 
+func TestIntakeRefusesTodoHandoffOutsideImplementation(t *testing.T) {
+	for _, tc := range []struct {
+		name, fields, reason string
+	}{
+		{"external", "execution-mode: external\n", "assigned route"},
+		{"decision", "execution-mode: decision\nneeds-human: true\n", "assigned route"},
+		{"human", "needs-human: true\n", "assigned route"},
+		{"legacy agent", "agent: human\n", "assigned route"},
+		{"legacy tier", "exec-tier: ' Human '\n", "assigned route"},
+		{"inherited human", "<<: {needs-human: true}\n", "assigned route"},
+		{"invalid human", "needs-human: \"false\"\n", "correct the frontmatter"},
+		{"invalid mode", "execution-mode: unknown\n", "correct the frontmatter"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			const held = "tasks/todo/001-owner.md"
+			writeCards(t, root, held, cardDoc("TASK-1", "Owner", "P0", "S", tc.fields))
+			only, err := SelectState(root, "todo-run", nil)
+			if err != nil || only.Status != "empty" || len(only.Candidates) != 0 {
+				t.Fatalf("held only: %+v, %v", only, err)
+			}
+			writeCards(t, root, "tasks/todo/002-work.md", cardDoc("TASK-2", "Work", "P3", "M", ""))
+			top, err := SelectState(root, "todo-run", nil)
+			if err != nil || len(top.Candidates) != 1 || top.Candidates[0].ID != "TASK-2" {
+				t.Fatalf("ranked handoff: %+v, %v", top, err)
+			}
+			work, err := SelectState(root, "todo-run", []string{"TASK-2"})
+			if err != nil || work.Status != "agent-handoff" || len(work.Candidates) != 1 || work.Candidates[0].ID != "TASK-2" {
+				t.Fatalf("explicit implementation: %+v, %v", work, err)
+			}
+			for _, selected := range [][]string{{"TASK-1"}, {"TASK-2", held}} {
+				got, err := SelectState(root, "todo-run", selected)
+				if got != nil || err == nil || !strings.Contains(err.Error(), held) || !strings.Contains(err.Error(), tc.reason) {
+					t.Fatalf("explicit %v: %+v, %v", selected, got, err)
+				}
+			}
+		})
+	}
+}
+
 func TestStateSelectionUsesDeclaredZoneSkill(t *testing.T) {
 	root := t.TempDir()
 	writeCards(t, root, "tasks/todo/001-one.md", cardDoc("TASK-1", "One", "P2", "S", ""))

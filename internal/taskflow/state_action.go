@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/card"
 )
 
 // stateZone is the directory each state action selects from.
@@ -139,6 +141,14 @@ func stateCandidates(root string, cards []*Card, zone string, selected []string)
 			}
 			continue
 		}
+		if zone == "todo" {
+			if reason := todoRoutingHold(card); reason != "" {
+				if len(selected) > 0 {
+					return nil, fmt.Errorf("cannot hand off %s for todo-run: %s", card.RepoRel(), reason)
+				}
+				continue
+			}
+		}
 		if zone == "issue" && card.IssueState(nil) != "open" {
 			if len(selected) > 0 {
 				return nil, fmt.Errorf("issue is not open: %s", card.RepoRel())
@@ -161,6 +171,18 @@ func stateCandidates(root string, cards []*Card, zone string, selected []string)
 		}
 	}
 	return chosen, nil
+}
+
+func todoRoutingHold(c *Card) string {
+	doc, err := card.Parse(c.Raw)
+	if err != nil {
+		return "invalid card metadata; correct the frontmatter before retrying"
+	}
+	// NeedsHuman also covers legacy agent and exec-tier human assignments.
+	if doc.ExecutionMode() != "implementation" || doc.NeedsHuman() {
+		return "human or non-implementation action; follow the card's assigned route"
+	}
+	return ""
 }
 
 func eligibleForZone(card *Card, zone string) bool {
