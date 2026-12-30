@@ -18,7 +18,11 @@ install:
 	GOWORK=off GOBIN="$(BINDIR)" go install -mod=readonly ./cmd/taskchain-task-manager
 
 test:
+ifdef TASKCHAIN_TEST_REPORT
+	GOWORK=off bash -o pipefail -c 'go test -mod=readonly -race -timeout 40m -count=1 -json ./... | go run -mod=readonly ./scripts/ci-report > "$$TASKCHAIN_TEST_REPORT"'
+else
 	GOWORK=off go test -mod=readonly -race -timeout 40m ./...
+endif
 
 lint:
 	GOWORK=off go vet -mod=readonly ./...

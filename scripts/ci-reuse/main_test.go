@@ -23,6 +23,11 @@ func simulate(snapshots [][]run, waits int, jobs jobList) int64 {
 				return false
 			}
 			*v = jobs
+		case *artifactList:
+			if path != "runs/10/artifacts?per_page=100" {
+				return false
+			}
+			*v = artifactList{Total: 1, Artifacts: []artifact{{Name: "go-tests-" + strings.Repeat("a", 40) + "-1", Size: 256, Expired: new(bool)}}}
 		default:
 			return false
 		}
@@ -36,7 +41,10 @@ func simulate(snapshots [][]run, waits int, jobs jobList) int64 {
 func passingJobs() jobList {
 	return jobList{Total: 1, Jobs: []job{{
 		Run: 10, Attempt: 1, SHA: strings.Repeat("a", 40), Name: "check", Status: "completed", Conclusion: "success",
-		Steps: []step{{Name: "Run dva ci full", Status: "completed", Conclusion: "success"}},
+		Steps: []step{
+			{Name: "Run dva ci full", Status: "completed", Conclusion: "success"},
+			{Name: "Upload Go test results", Status: "completed", Conclusion: "success"},
+		},
 	}}}
 }
 
@@ -92,7 +100,7 @@ func TestFullStepEvidence(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"id":10,"run_attempt":2,"head_sha":"abc"}`), &r); err != nil {
 		t.Fatal(err)
 	}
-	if err := json.Unmarshal([]byte(`{"run_id":10,"run_attempt":2,"head_sha":"abc","name":"check","status":"completed","conclusion":"success","steps":[{"name":"Run dva ci full","status":"completed","conclusion":"success"}]}`), &j); err != nil {
+	if err := json.Unmarshal([]byte(`{"run_id":10,"run_attempt":2,"head_sha":"abc","name":"check","status":"completed","conclusion":"success","steps":[{"name":"Run dva ci full","status":"completed","conclusion":"success"},{"name":"Upload Go test results","status":"completed","conclusion":"success"}]}`), &j); err != nil {
 		t.Fatal(err)
 	}
 	if !ranFull(r, []job{j}) {
@@ -102,15 +110,17 @@ func TestFullStepEvidence(t *testing.T) {
 		t.Fatal("unexpected job set")
 	}
 	for name, change := range map[string]func(*job){
-		"run":          func(j *job) { j.Run++ },
-		"attempt":      func(j *job) { j.Attempt-- },
-		"revision":     func(j *job) { j.SHA = "def" },
-		"job":          func(j *job) { j.Name = "other" },
-		"failed":       func(j *job) { j.Conclusion = "failure" },
-		"no steps":     func(j *job) { j.Steps = nil },
-		"only focused": func(j *job) { j.Steps[0].Name = "Run dva ci dev" },
-		"skipped":      func(j *job) { j.Steps[0].Conclusion = "skipped" },
-		"unfinished":   func(j *job) { j.Steps[0].Status = "in_progress" },
+		"run":            func(j *job) { j.Run++ },
+		"attempt":        func(j *job) { j.Attempt-- },
+		"revision":       func(j *job) { j.SHA = "def" },
+		"job":            func(j *job) { j.Name = "other" },
+		"failed":         func(j *job) { j.Conclusion = "failure" },
+		"missing upload": func(j *job) { j.Steps = j.Steps[:1] },
+		"skipped upload": func(j *job) { j.Steps[1].Conclusion = "skipped" },
+		"no steps":       func(j *job) { j.Steps = nil },
+		"only focused":   func(j *job) { j.Steps[0].Name = "Run dva ci dev" },
+		"skipped":        func(j *job) { j.Steps[0].Conclusion = "skipped" },
+		"unfinished":     func(j *job) { j.Steps[0].Status = "in_progress" },
 	} {
 		copy := j
 		copy.Steps = append([]step(nil), j.Steps...)
@@ -162,5 +172,31 @@ func TestObserveTaskPush(t *testing.T) {
 	jobs.Jobs[0].Steps[0].Conclusion = "skipped"
 	if simulate([][]run{running, done, done}, 1, jobs) != 0 {
 		t.Fatal("accepted chained reuse")
+	}
+}
+
+func TestReportMustMatchAttempt(t *testing.T) {
+	r := run{SHA: "abc", Attempt: 2}
+	var files artifactList
+	if err := json.Unmarshal([]byte(`{"total_count":2,"artifacts":[{"name":"go-tests-abc-1","expired":false,"size_in_bytes":90},{"name":"go-tests-abc-2","expired":false,"size_in_bytes":123}]}`), &files); err != nil || !hasReport(r, files) {
+		t.Fatalf("expected current report: %+v %v", files, err)
+	}
+	expired := true
+	for name, change := range map[string]func(*artifactList){
+		"no report":      func(f *artifactList) { *f = artifactList{} },
+		"wrong commit":   func(f *artifactList) { f.Artifacts[1].Name = "go-tests-def-2" },
+		"prior attempt":  func(f *artifactList) { f.Artifacts[1].Name = "go-tests-abc-1" },
+		"ambiguous":      func(f *artifactList) { f.Artifacts[0] = f.Artifacts[1] },
+		"expired":        func(f *artifactList) { f.Artifacts[1].Expired = &expired },
+		"missing expiry": func(f *artifactList) { f.Artifacts[1].Expired = nil },
+		"empty":          func(f *artifactList) { f.Artifacts[1].Size = 0 },
+		"partial page":   func(f *artifactList) { f.Total++ },
+	} {
+		copy := files
+		copy.Artifacts = append([]artifact(nil), files.Artifacts...)
+		change(&copy)
+		if hasReport(r, copy) {
+			t.Errorf("accepted %s", name)
+		}
 	}
 }

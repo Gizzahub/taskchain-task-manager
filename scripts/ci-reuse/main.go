@@ -71,6 +71,34 @@ type jobList struct {
 	Jobs  []job
 }
 
+type artifact struct {
+	Name    string
+	Size    int64 `json:"size_in_bytes"`
+	Expired *bool
+}
+
+type artifactList struct {
+	Total     int `json:"total_count"`
+	Artifacts []artifact
+}
+
+func hasReport(r run, list artifactList) bool {
+	if list.Total != len(list.Artifacts) {
+		return false
+	}
+	want := fmt.Sprintf("go-tests-%s-%d", r.SHA, r.Attempt)
+	found := false
+	for _, a := range list.Artifacts {
+		if a.Name == want {
+			if found || a.Size <= 0 || a.Expired == nil || *a.Expired {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
+}
+
 // Observe a single producer. A new run or attempt can never inherit the
 // evidence (or the waiting window) of the one we started watching.
 func lookup(repoID, currentID int64, sha string, api func(string, any) bool, wait func() bool) int64 {
@@ -105,6 +133,10 @@ func lookup(repoID, currentID int64, sha string, api func(string, any) bool, wai
 		result.Total != 1 || !ranFull(prior, result.Jobs) {
 		return 0
 	}
+	var files artifactList
+	if !api(fmt.Sprintf("runs/%d/artifacts?per_page=100", prior.ID), &files) || !hasReport(prior, files) {
+		return 0
+	}
 	// A retry can start between reading the run and reading its old jobs.
 	if latest, valid := refresh(); !valid || !successful(latest) || !latest.Updated.Equal(prior.Updated) {
 		return 0
@@ -120,12 +152,21 @@ func ranFull(r run, jobs []job) bool {
 	if j.Name != "check" || j.Run != r.ID || j.Attempt != r.Attempt || j.SHA != r.SHA || j.Status != "completed" || j.Conclusion != "success" {
 		return false
 	}
+	var full, uploaded bool
 	for _, s := range j.Steps {
+		if s.Name != "Run dva ci full" && s.Name != "Upload Go test results" {
+			continue
+		}
+		if s.Status != "completed" || s.Conclusion != "success" {
+			return false
+		}
 		if s.Name == "Run dva ci full" {
-			return s.Status == "completed" && s.Conclusion == "success"
+			full = true
+		} else {
+			uploaded = true
 		}
 	}
-	return false
+	return full && uploaded
 }
 
 func main() {
