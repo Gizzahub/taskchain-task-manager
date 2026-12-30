@@ -87,6 +87,12 @@ Separate human and external dependencies from the proposed agent queue.
    is unavailable, label readiness provisional. A proposal cannot override
    a board block, claim or host restriction.
 
+When the board and implementation live apart, name the board revision and
+the implementation target used for each finding. Check the host's repository
+mapping before reporting missing code. Distinguish an existing check awaiting
+a result from missing implementation. A card-only preflight cannot establish
+dependency readiness. Use the board's dependency-aware view for that question.
+
 ## Group by acceptance
 
 Check compatibility across the entire proposed unit, including constraints

@@ -20,6 +20,22 @@ create a second ledger or treat a plan as permission.
   amount cannot be established, stop affected work for reconciliation.
   Replanning, changing the candidate and resuming never replenish the budget.
 
+## Reconcile a missing item on resume
+
+Match the board and the full identifier, including its prefix. An empty work
+view does not establish that a card was closed. Check the declared tracker,
+then the target revision's history for a move, removal or successor. In Git,
+search the full ID in the card contents as well as paths. Compare the last
+card with the change that removed it. Report unresolved identity if the
+evidence is ambiguous. Do not substitute another kind with the same number.
+
+Resolve each implementation repository from the host's inventory or project
+guidance. Check its target separately from the board revision. A missing
+checkout in the current directory does not establish that the product is
+unavailable. Before declaring a prerequisite missing, identify the instruction
+that requires it and the failed lookup. Correct unsupported assumptions
+without relaxing actual gates or repeating an ambiguous write.
+
 ## Evaluate evidence independently
 
 For each required criterion record its key, expected observation, actual
