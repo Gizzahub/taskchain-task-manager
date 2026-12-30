@@ -16,7 +16,7 @@ type startReadiness struct {
 
 // startPreflight checks identity, declaration and dependencies. It leaves the
 // mutation lock to Start, which waits for it or already holds it.
-func (s *Service) startPreflight(ctx context.Context, task string) (startReadiness, *Response) {
+func (s *Service) startPreflight(ctx context.Context, task string, mode doctorMode) (startReadiness, *Response) {
 	owner, _, err := s.resolveOwner(ctx)
 	if err != nil {
 		res := response(StatusBlocked, task, err.Error(), identityNextAction(err))
@@ -28,7 +28,7 @@ func (s *Service) startPreflight(ctx context.Context, task string) (startReadine
 		res := response(StatusBlocked, task, err.Error(), "run ce task run-doctor")
 		return startReadiness{}, &res
 	}
-	doctor := s.doctor(ctx, false)
+	doctor := s.doctor(ctx, mode)
 	if doctor.Status == StatusBlocked {
 		doctor.Task = task
 		return startReadiness{}, &doctor
@@ -61,7 +61,7 @@ func (s *Service) Start(ctx context.Context, task, kind string, resume bool, pur
 	if task == "" || !ValidType(kind) {
 		return response(StatusBlocked, task, "task, a valid --type, and purpose delivery|experiment|review are required", "use feat|fix|refactor|docs|test|chore|perf")
 	}
-	ready, refused := s.startPreflight(ctx, task)
+	ready, refused := s.startPreflight(ctx, task, doctorBeforeLock)
 	if refused != nil {
 		return *refused
 	}
@@ -85,7 +85,7 @@ func (s *Service) Start(ctx context.Context, task, kind string, resume bool, pur
 	defer unlock()
 	if waited || ready.observedLock {
 		// A holder may have released the lock between diagnosis and acquisition.
-		if ready, refused = s.startPreflight(ctx, task); refused != nil {
+		if ready, refused = s.startPreflight(ctx, task, doctorUnderLock); refused != nil {
 			return *refused
 		}
 	}

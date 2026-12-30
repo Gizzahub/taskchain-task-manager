@@ -174,6 +174,89 @@ func TestSlowLockAcquisitionDoesNotReportContention(t *testing.T) {
 	})
 }
 
+func TestStartInventoryDuringContention(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		releaseAt  int
+		noLock     bool
+		deadOwner  bool
+		listFailed bool
+		wantHolder string
+	}{
+		{name: "release during diagnosis", releaseAt: 1, wantHolder: "self"},
+		{name: "release during acquisition", releaseAt: 2, wantHolder: "self"},
+		{name: "failure after acquisition", releaseAt: 2, listFailed: true, wantHolder: "self"},
+		{name: "failure without contention", noLock: true, listFailed: true, wantHolder: "none"},
+		{name: "failure with reclaimable lock", deadOwner: true, listFailed: true, wantHolder: "dead"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, svc, body := contendedWorld(t, func(call int, path string) bool {
+				if call == tc.releaseAt {
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return !tc.deadOwner
+			})
+			path := newStateStore(w.common).lockPath()
+			if tc.noLock {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var holders []string
+			runner := svc.runner
+			svc.runner = scriptRunner{fn: func(ctx context.Context, req CommandRequest) (CommandResult, error) {
+				if req.Command != "wt" || !containsArg(req.Args, "list") {
+					return runner.Run(ctx, req)
+				}
+				lock, err := os.ReadFile(path)
+				switch {
+				case errors.Is(err, os.ErrNotExist):
+					holders = append(holders, "none")
+				case err != nil:
+					t.Fatal(err)
+				case string(lock) == body && tc.deadOwner:
+					holders = append(holders, "dead")
+				case string(lock) == body:
+					holders = append(holders, "other")
+					return CommandResult{ExitCode: 1, Stderr: "worktree creation in progress"}, nil
+				case strings.HasPrefix(string(lock), fmt.Sprintf("pid=%d host=%s ", os.Getpid(), lockHost())):
+					holders = append(holders, "self")
+				default:
+					t.Fatalf("unexpected lock: %q", lock)
+				}
+				if tc.listFailed {
+					return CommandResult{ExitCode: 1, Stderr: "inventory unavailable"}, nil
+				}
+				return runner.Run(ctx, req)
+			}}
+			executions, receipts := w.executions(), w.receipts()
+			res := svc.Start(context.Background(), "sample-task", TypeFeat, true)
+			if len(holders) != 1 || holders[0] != tc.wantHolder {
+				t.Fatalf("inventory holders=%v, want [%s], response=%+v", holders, tc.wantHolder, res)
+			}
+			if tc.listFailed {
+				if res.Status != StatusBlocked || !strings.Contains(res.Reason, "worktrunk list failed: inventory unavailable") {
+					t.Fatalf("inventory failure lost: %+v", res)
+				}
+			} else if res.Status != StatusActive || res.Execution == nil || res.Execution.Branch != w.branch {
+				t.Fatalf("resume failed: %+v", res)
+			}
+			if w.executions() != executions || w.receipts() != receipts {
+				t.Fatal("start changed the ledger")
+			}
+			if tc.deadOwner {
+				if mustText(t, path) != body {
+					t.Fatal("preflight changed the reclaimable lock")
+				}
+			} else if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatalf("lock remains: %v", err)
+			}
+		})
+	}
+}
+
 // The doctor probe is call 1 and the first acquisition probe is call 2.
 // A release at either point requires a fresh check under the acquired lock.
 func TestStartRepeatsPreflightAfterWaiting(t *testing.T) {

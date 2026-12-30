@@ -6,15 +6,21 @@ import (
 	"strings"
 )
 
+type doctorMode int
+
+const (
+	doctorReadOnly doctorMode = iota
+	doctorBeforeLock
+	doctorUnderLock
+)
+
 // Doctor checks the declaration, host, provider, ledger, and Worktrunk.
 // It does not take the mutation lock and it does not delete one.
 func (s *Service) Doctor(ctx context.Context) Response {
-	return s.doctor(ctx, true)
+	return s.doctor(ctx, doctorReadOnly)
 }
 
-// doctor does not refuse a live mutation lock when observeLock is false. A mutating
-// command waits for that lock itself, and later holds it.
-func (s *Service) doctor(ctx context.Context, observeLock bool) Response {
+func (s *Service) doctor(ctx context.Context, mode doctorMode) Response {
 	res := response(StatusActive, "", "task runtime dependencies are ready", "ce task run-start <task> --type <type>", "run-start", "run-status", "run-list")
 	cfg, err := s.config()
 	if err != nil {
@@ -60,7 +66,7 @@ func (s *Service) doctor(ctx context.Context, observeLock bool) Response {
 		res.Warnings = append(res.Warnings, fmt.Sprintf("mutation lock %s names dead pid %d on this host; the next mutating command reclaims it", store.lockPath(), lock.PID))
 	} else if err == nil {
 		res.Lock = &lock
-		if observeLock {
+		if mode == doctorReadOnly {
 			res.Status, res.Reason, res.NextAction = StatusBlocked, "stale or active mutation lock: "+store.lockPath(), "inspect the lock owner; do not delete it automatically"
 			return res
 		}
@@ -79,6 +85,14 @@ func (s *Service) doctor(ctx context.Context, observeLock bool) Response {
 	res.Diagnostics = append(res.Diagnostics, diagnostic(version))
 	if version.ExitCode != 0 || !worktrunkVersionSupported(strings.TrimSpace(version.Stdout)) {
 		res.Status, res.Reason, res.NextAction = StatusBlocked, fmt.Sprintf("Worktrunk %s or newer stable is required; observed %q (exit %d)", worktrunkVersion, strings.TrimSpace(version.Stdout+version.Stderr), version.ExitCode), "align the owning source declaration and installed tool with the supported Worktrunk line; do not force an older binary"
+		return res
+	}
+	// A holder may be creating a worktree. Start repeats this check under
+	// its own lock even if the holder releases it before the first attempt.
+	if mode == doctorBeforeLock && res.Lock != nil && !res.Lock.Reclaimable {
+		if err := ctx.Err(); err != nil {
+			res.Status, res.Reason = StatusBlocked, err.Error()
+		}
 		return res
 	}
 	listed, err := s.worktrunkList(ctx)
