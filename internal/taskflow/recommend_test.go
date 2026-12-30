@@ -153,6 +153,11 @@ func TestPromotePlanSkipsArchivedRecommendations(t *testing.T) {
 			if report.Plans.Promote != nil || report.EmptyReason != "plans-residual" || report.Plans.Residual != 1 {
 				t.Fatalf("archived only: reason=%q plans=%+v", report.EmptyReason, report.Plans)
 			}
+			var out bytes.Buffer
+			RenderRecommendText(&out, report)
+			if !strings.Contains(out.String(), "0 live, 1 archived") || !strings.Contains(out.String(), "PLAN-1 0/1 [archived]") {
+				t.Fatalf("archived recommendations: %s", out.String())
+			}
 
 			const live = "tasks/plan/002-current.md"
 			writeCards(t, root, live, cardDoc("PLAN-2", "Current", "P2", "S", "children: [TASK-8, TASK-9]\n"))
@@ -167,6 +172,12 @@ func TestPromotePlanSkipsArchivedRecommendations(t *testing.T) {
 			if report.Plans.Total != 2 || report.Plans.Residual != 2 || len(report.Plans.ResidualPlans) != 2 ||
 				report.Plans.ResidualPlans[1].Completed != 1 {
 				t.Fatalf("lost plan history: %+v", report.Plans)
+			}
+			out.Reset()
+			RenderBoardText(&out, nil, 0, report.Plans)
+			if !strings.Contains(out.String(), "1 live, 1 archived") || !strings.Contains(out.String(), "PLAN-1 0/1 [archived]") ||
+				!strings.Contains(out.String(), "PLAN-2 1/2") || strings.Count(out.String(), "[archived]") != 1 {
+				t.Fatalf("mixed board: %s", out.String())
 			}
 		})
 	}

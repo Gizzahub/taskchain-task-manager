@@ -29,6 +29,7 @@ type PlanPromote struct {
 
 // PlanSummary is one incomplete plan.
 type PlanSummary struct {
+	archived  bool
 	ID        string          `json:"id"`
 	Title     string          `json:"title"`
 	Path      string          `json:"path"`
@@ -91,7 +92,7 @@ func DerivePlanInventory(cards []*Card) PlanInventory {
 		inv.Residual++
 		inv.ResidualPlans = append(inv.ResidualPlans, summary)
 		// Archived plans count toward progress, but plan-promote only reads live cards.
-		if inv.Promote == nil && promote != nil && storageDir(card.TasksRel) == "" {
+		if inv.Promote == nil && promote != nil && !summary.archived {
 			inv.Promote = promote
 		}
 	}
@@ -104,6 +105,7 @@ func summarizePlan(plan *Card, index map[string]planCardRef) (PlanSummary, *Plan
 		id = strings.TrimSuffix(filepath.Base(plan.RepoRel()), ".md")
 	}
 	summary := PlanSummary{ID: id, Title: plan.Title, Path: plan.RepoRel(), Remaining: []PlanRemaining{}}
+	summary.archived = storageDir(plan.TasksRel) != ""
 	if len(plan.Children) > 0 {
 		var promote *PlanPromote
 		for _, child := range plan.Children {
@@ -342,8 +344,20 @@ func writePlanInventoryText(w io.Writer, plans PlanInventory) {
 		return
 	}
 	fmt.Fprintf(w, "plans: %d complete, %d residual\n", plans.Complete, plans.Residual)
+	archived := 0
+	for _, plan := range plans.ResidualPlans {
+		if plan.archived {
+			archived++
+		}
+	}
+	if archived > 0 {
+		fmt.Fprintf(w, "  residual plans: %d live, %d archived\n", len(plans.ResidualPlans)-archived, archived)
+	}
 	for _, plan := range plans.ResidualPlans {
 		line := fmt.Sprintf("  %s %d/%d", plan.ID, plan.Completed, plan.Total)
+		if plan.archived {
+			line += " [archived]"
+		}
 		if len(plan.Remaining) > 0 {
 			parts := make([]string, 0, len(plan.Remaining))
 			for _, remaining := range plan.Remaining {
