@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
@@ -184,5 +185,34 @@ func TestResidueMissingBoardIsEmpty(t *testing.T) {
 	}
 	if got.Enabled || got.Refuse != "" || len(got.Files) != 0 || len(got.Dirs) != 0 {
 		t.Fatalf("result = %+v", got)
+	}
+}
+
+func TestLegacyEngineStateSnapshotSeverity(t *testing.T) {
+	// An inferred state directory inherits the tracking status of its leaves.
+	// The snapshot classifier reports the root once, never a cleanup target.
+	for _, tc := range []struct {
+		name    string
+		source  SnapshotSource
+		tracked bool
+		want    SnapshotIssueSeverity
+	}{
+		{"local", SnapshotWorktree, false, SnapshotIssueResidue},
+		{"tracked", SnapshotWorktree, true, SnapshotIssueError},
+		{"index", SnapshotIndex, false, SnapshotIssueError},
+		{"ref", SnapshotRef, false, SnapshotIssueError},
+		{"non-git", SnapshotNonGit, false, SnapshotIssueError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, path := range []string{".batch-state.yaml", ".ce-metrics/count", ".ce-task-cleanup.lock/owner", ".ce-task-cleanup-1234567890/state"} {
+				entries := []SnapshotEntry{{Path: path, Tracked: tc.tracked}}
+				got := assessCardsOnly(t, tc.source, entries, v5Policy(t))
+				root, _, _ := strings.Cut(path, "/")
+				if len(got) != 1 || got[0].Path != root || got[0].Severity != tc.want ||
+					!strings.Contains(got[0].Detail, "engine state") || got[0].Contract == "" || got[0].Action == "" {
+					t.Fatalf("%s: want one engine-state finding for %s with severity %v, got %+v", path, root, tc.want, got)
+				}
+			}
+		})
 	}
 }
