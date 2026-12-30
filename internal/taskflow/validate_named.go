@@ -145,7 +145,7 @@ func namedValidationPath(root, tasksDir, file string) (full, tasksRel string, in
 		full = filepath.Join(root, file)
 	}
 	rel, err := filepath.Rel(filepath.Join(root, tasksDir), full)
-	if err != nil || rel == "" || strings.HasPrefix(rel, "..") {
+	if err != nil || !filepath.IsLocal(rel) {
 		// A file outside the board cannot inherit a role by basename.
 		return full, filepath.ToSlash(filepath.Clean(file)), false
 	}

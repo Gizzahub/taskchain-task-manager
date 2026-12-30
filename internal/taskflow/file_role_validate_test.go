@@ -200,6 +200,38 @@ func TestNamedValidationSkipsExactDeclaredRoles(t *testing.T) {
 	}
 }
 
+func TestNamedStructureDotPrefixedBoardPaths(t *testing.T) {
+	const guide = "guide\n"
+	const fileWarning = "file has no declared task-board role"
+	const dirWarning = "directory has no declared task-board file role"
+	for name, policy := range map[string]boardpolicy.Policy{"v4": rolePolicy(t), "v5": rolePolicyV5(t, guide)} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeRoleFixture(t, root, "selected/AGENTS.md", guide)
+			writeRoleFixture(t, root, "selected/..notes.md", "notes\n")
+			writeRoleFixture(t, root, "selected/..draft/001-card.md", "draft\n")
+			writeRoleFixture(t, root, "..notes.md", "outside\n")
+
+			for _, tc := range []struct{ file, want string }{
+				{"selected/..notes.md", fileWarning},
+				{filepath.Join(root, "selected", "..draft", "001-card.md"), dirWarning},
+				{"..notes.md", ""},
+			} {
+				var out strings.Builder
+				_, _, err := validateNamedWithPolicy(t.Context(), &out, root, "selected", []string{tc.file}, CriterionTree{ProbeDir: root}, policy)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, warning := range []string{fileWarning, dirWarning} {
+					if strings.Contains(out.String(), warning) != (warning == tc.want) {
+						t.Fatalf("%s: expected only %q as structure warning, got %s", tc.file, tc.want, out.String())
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestFileRoleModuleCitationZones(t *testing.T) {
 	const guide = "guide\n"
 	const board = "done/selected"
