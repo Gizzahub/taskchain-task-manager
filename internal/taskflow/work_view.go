@@ -214,18 +214,19 @@ func workRow(c *Card, index *completionIndex, w workWait, now time.Time) Work {
 		} else {
 			r.applyWait(c, w, now)
 		}
-	} else if c.Zone == "todo" && len(c.Raw) > 0 {
-		r.Detail = todoWorkDetail(c)
+	} else if (c.Zone == "todo" || c.Zone == "review") && len(c.Raw) > 0 {
+		r.Detail = workCriteriaDetail(c)
 	}
 	return r
 }
 
-func todoWorkDetail(c *Card) string {
+func workCriteriaDetail(c *Card) string {
 	hold := todoRoutingHold(c)
 	if hold == invalidTodoMetadata {
 		return ""
 	}
-	if hold != "" {
+	// Routing applies to starting work. Review shows the remaining checks.
+	if c.Zone == "todo" && hold != "" {
 		return hold
 	}
 

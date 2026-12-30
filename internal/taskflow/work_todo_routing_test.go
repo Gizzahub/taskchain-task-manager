@@ -39,16 +39,59 @@ func TestWorkViewTodoRouting(t *testing.T) {
 			if err != nil || len(rows) != 1 || rows[0].State != "todo" || rows[0].Phase != "todo" || rows[0].Detail != tc.want {
 				t.Fatalf("work rows = %+v, err = %v", rows, err)
 			}
-			for _, asJSON := range []bool{false, true} {
-				var output bytes.Buffer
-				if err := RenderWork(&output, rows, asJSON); err != nil {
-					t.Fatal(err)
-				}
-				if tc.want != "" && !strings.Contains(output.String(), tc.want) {
-					t.Fatalf("missing detail in %q", output.String())
-				}
-			}
+			checkWorkDetailRendering(t, rows, tc.want)
 		})
+	}
+}
+
+func TestWorkViewReviewHumanChecks(t *testing.T) {
+	const (
+		human   = "- [ ] Review evidence | verify: human — owner\n"
+		auto    = "- [ ] Check output | verify: `make check`\n"
+		checked = "- [x] Review evidence | verify: human — owner\n"
+		one     = "outstanding human checks: 1"
+	)
+	for _, tc := range []struct {
+		name, metadata, criteria, want string
+	}{
+		{"only human checks", "", human, one},
+		{"manual routing", "needs-human: true\n", human + human, "outstanding human checks: 2"},
+		{"partial", "", checked + human, one},
+		{"mixed", "", human + auto, ""},
+		{"closed", "", checked, ""},
+		{"no criteria", "needs-human: true\n", "", ""},
+		{"invalid metadata", "execution-mode: unknown\n", human, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := "---\nid: TASK-1\ntitle: Example\n" + tc.metadata + "---\n\n## Completion Criteria\n\n" + tc.criteria
+			c := ParseCard("review/001-example.md", []byte(raw))
+			rows, err := WorkView(t.TempDir(), []*Card{c}, time.Now())
+			if err != nil || len(rows) != 1 || rows[0].State != "review" || rows[0].Phase != "review" || rows[0].Detail != tc.want {
+				t.Fatalf("work rows = %+v, err = %v", rows, err)
+			}
+			checkWorkDetailRendering(t, rows, tc.want)
+		})
+	}
+}
+
+func checkWorkDetailRendering(t *testing.T, rows []Work, want string) {
+	t.Helper()
+	for _, asJSON := range []bool{false, true} {
+		var output bytes.Buffer
+		if err := RenderWork(&output, rows, asJSON); err != nil {
+			t.Fatal(err)
+		}
+		if want != "" && !strings.Contains(output.String(), want) {
+			t.Fatalf("missing detail in %q", output.String())
+		}
+	}
+}
+
+func TestWorkViewReviewPreservesWaitDetail(t *testing.T) {
+	c := ParseCard("review/001-example.md", []byte("---\nid: TASK-1\n---\n\n## Completion Criteria\n\n- [ ] Review evidence | verify: human — owner\n"))
+	rows, err := projectWork([]*Card{c}, map[string]workWait{c.ID: {Card: c.ID, Path: c.RepoRel(), Digest: "old"}}, time.Now())
+	if err != nil || len(rows) != 1 || rows[0].State != "unknown" || rows[0].Detail != "card changed" {
+		t.Fatalf("work rows = %+v, err = %v", rows, err)
 	}
 }
 
