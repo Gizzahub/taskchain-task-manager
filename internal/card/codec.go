@@ -71,8 +71,8 @@ func Parse(raw []byte) (*Document, error) {
 	d := &Document{raw: append([]byte(nil), raw...)}
 	// A legacy human assignment can restrict implementation dispatch, never
 	// authorize an external or decision route without explicit needs-human.
-	agent, _ := metadata["agent"].(string)
-	d.needsHuman = needsHuman || (executionMode == "implementation" && strings.EqualFold(strings.TrimSpace(agent), "human"))
+	assigned := HumanAssignment(fmString(metadata["agent"]), fmString(metadata["exec-tier"]))
+	d.needsHuman = needsHuman || (executionMode == "implementation" && assigned)
 	d.executionMode = executionMode
 	d.allowedPaths = allowedPaths
 	d.hasAllowedPaths = hasAllowedPaths
@@ -209,6 +209,11 @@ func splitFrontmatterWithOffset(raw []byte) ([]byte, int, []byte, error) {
 		lineEnd = end
 	}
 	return nil, 0, nil, errors.New("card frontmatter is unterminated")
+}
+
+// HumanAssignment recognizes legacy board assignments independently of verification.
+func HumanAssignment(agent, tier string) bool {
+	return strings.EqualFold(strings.TrimSpace(agent), "human") || strings.EqualFold(strings.TrimSpace(tier), "human")
 }
 
 func fmString(v any) string {

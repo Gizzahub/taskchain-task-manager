@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
+	"github.com/Gizzahub/taskchain-task-manager/internal/card"
 	"github.com/Gizzahub/taskchain-task-manager/internal/cardid"
 )
 
@@ -82,7 +82,7 @@ func InspectBoard(root, tracker, mode string) (Inspection, error) {
 	ids := map[string][]*Card{}
 	keys := map[string][]*Card{}
 	for _, c := range cards {
-		r.Cards = append(r.Cards, ObservedCard{c.ID, c.RepoRel(), c.Status, storageDir(c.TasksRel) != "", strings.EqualFold(c.Agent, "human")})
+		r.Cards = append(r.Cards, ObservedCard{c.ID, c.RepoRel(), c.Status, storageDir(c.TasksRel) != "", card.HumanAssignment(c.Agent, c.ExecTier) || c.Frontmatter["needs-human"] == "true"})
 		if id, err := cardid.Parse(c.ID); err == nil {
 			ids[id.Key()] = append(ids[id.Key()], c)
 		}
@@ -117,7 +117,7 @@ func (r *Inspection) diagnose(c *Card, obs ObservedCard, ids, keys map[string][]
 	if obs.Archived || c.Status == StatusDone || c.Status == StatusCancelled {
 		return
 	}
-	if obs.Human && c.ExecTier != "" {
+	if obs.Human && c.ExecTier != "" && c.ExecTier != "human" {
 		add("human-execution-tier", "Human assignee and execution tier", "Verify host routing and keep human work outside automated execution.")
 	}
 	for _, ref := range c.DependsOn {

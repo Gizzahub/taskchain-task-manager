@@ -125,7 +125,7 @@ func TestQueueRoutesScopedWorkAndP0Issues(t *testing.T) {
 		path string
 		raw  string
 	}{
-		{"todo/agent.md", "---\nid: TASK-1\ntitle: Agent\nallowed-paths: [internal/taskstore/queue_routing.go]\n---\n"},
+		{"todo/agent.md", "---\nid: TASK-1\ntitle: Implement monitor\nexec-tier: standard\nallowed-paths: [internal/taskstore/queue_routing.go]\n---\n## Completion Criteria\n- [ ] Check output | verify: human — operator\n"},
 		{"todo/human.md", "---\nid: TASK-2\ntitle: Human implementation\nneeds-human: true\nallowed-paths: [internal/taskstore/store.go]\n---\n"},
 		{"todo/decision.md", "---\nid: TASK-5\ntitle: Choose direction\nexecution-mode: decision\nneeds-human: true\n---\n"},
 		{"issue/p0.md", "---\nid: ISSUE-3\ntitle: Escalate\nstatus: open\npriority: P0\nexecution-mode: external\nneeds-human: true\n---\n"},
@@ -169,6 +169,7 @@ func TestQueueRejectsInvalidRouteWithoutPartialProjection(t *testing.T) {
 		name string
 		raw  string
 	}{
+		{"tier cannot authorize external", "---\nid: TASK-1\ntitle: External\nexecution-mode: external\nexec-tier: human\n---\n"},
 		{"external with empty paths", "---\nid: TASK-1\ntitle: External\nexecution-mode: external\nneeds-human: true\nallowed-paths: []\n---\n"},
 		{"tasks subtree", "---\nid: TASK-1\ntitle: Board write\nallowed-paths: [tasks/todo/TASK-1.md]\n---\n"},
 		{"absolute path", "---\nid: TASK-1\ntitle: Absolute\nallowed-paths: [/etc/passwd]\n---\n"},
@@ -245,7 +246,10 @@ func TestQueueHumanAssignment(t *testing.T) {
 	if err := Init(root); err != nil {
 		t.Fatal(err)
 	}
-	for _, fields := range []string{"agent: human", "agent: ' Human '\nneeds-human: false", "<<: {agent: human}", "agent: bot\nneeds-human: true"} {
+	for _, fields := range []string{
+		"exec-tier: human", "agent: bot\nexec-tier: ' Human '\nneeds-human: false", "<<: {exec-tier: human}",
+		"agent: human", "agent: ' Human '\nneeds-human: false", "<<: {agent: human}", "agent: bot\nneeds-human: true",
+	} {
 		raw := "---\nid: TASK-1\ntitle: Operator\n" + fields + "\nallowed-paths: [docs/example.md]\n---\n"
 		if err := os.WriteFile(filepath.Join(root, "todo", "operator.md"), []byte(raw), 0o644); err != nil {
 			t.Fatal(err)

@@ -28,6 +28,13 @@ defect to its own repair. Keep the recurring procedure and each observation
 with their declared owner. A pending CI job stays with the current candidate
 and job ID. A request for a password change stays with the person.
 
+For mixed work, keep the implementation on its card. Route the observation
+window to the monitor owner or the scheduled exercise to the drill owner.
+Keep manual acceptance on the implementation and link the separate record
+when one exists. Do not create a second implementation task for the wait.
+A human assignment (including a legacy `exec-tier: human`) excludes
+automatic selection even if the card also names an agent.
+
 For a board exposing the Task Manager queue, select implementations only
 from `agentRunnable`. The full `runnable` list includes human work.
 Honor narrower host rules, claims, holds and required waits. A missing or

@@ -67,6 +67,8 @@ func TestBoardInspectionEvidence(t *testing.T) {
 		"_archive/done/002-b.md": "---\nid: TASK-002\norigin-key: cause/a\n---\n",
 		"todo/003-c.md":          "---\nid: TASK-003\nagent: human\nexec-tier: strong\n---\n",
 		"doing/004-d.md":         "---\nid: TASK-004\n---\n## Completion Criteria\n- [x] First\n- [ ] One | verify: `touch executed`\n- [ ] Two | verify: `touch executed`\n",
+		"todo/005-f.md":          "---\nid: TASK-005\nexec-tier: ' Human '\nneeds-human: false\n---\n## Completion Criteria\n- [ ] Inspect | verify: human — owner\n",
+		"todo/006-g.md":          "---\nid: TASK-006\nneeds-human: true\n---\n",
 		"review/004-e.md":        "---\nid: TASK-4\n---\n",
 	}
 	for name, body := range files {
@@ -81,6 +83,12 @@ func TestBoardInspectionEvidence(t *testing.T) {
 	d := inspectCLI(t, "discover")
 	if len(d.Cards) != len(files) || len(d.Findings) != 0 || d.Board != "work" {
 		t.Fatal(d)
+	}
+	for _, c := range d.Cards {
+		want := c.ID == "TASK-003" || c.ID == "TASK-005" || c.ID == "TASK-006"
+		if c.Human != want {
+			t.Fatalf("human assignment: %+v", c)
+		}
 	}
 	r := inspectCLI(t, "diagnose")
 	counts := map[string]int{}
