@@ -3,6 +3,8 @@ package taskstore
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardfiles"
@@ -44,6 +46,54 @@ func TestResiduePreservesWriterAfterScan(t *testing.T) {
 	}
 	if data, err := os.ReadFile(card); err != nil || string(data) != content {
 		t.Fatalf("competing write changed: %q, %v", data, err)
+	}
+}
+
+func TestRemoveResidueReportsPartialFailureAndContinues(t *testing.T) {
+	dir := t.TempDir()
+	for _, zone := range []string{"blocked", "todo"} {
+		if err := os.Mkdir(filepath.Join(dir, zone), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, zone, ".gitkeep"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Probe the actual filesystem. Privileged users can unlink even in a read-only directory.
+	blocked := filepath.Join(dir, "blocked")
+	keep := filepath.Join(blocked, ".gitkeep")
+	if err := os.Chmod(blocked, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(blocked, 0o755); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := os.Remove(keep); err == nil {
+		t.Skip("filesystem permits removal from a read-only directory")
+	} else if !os.IsPermission(err) {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+
+	out, err := removeResidue(root, residueApplyPolicy(t))
+	if err == nil || !strings.Contains(err.Error(), "removed todo/.gitkeep, todo; left blocked/.gitkeep:") {
+		t.Fatalf("missing partial cleanup diagnostic: %v", err)
+	}
+	if !slices.Equal(out.Removed, []string{"todo/.gitkeep", "todo"}) ||
+		len(out.Warnings) != 1 || out.Warnings[0].Path != "blocked" || out.Warnings[0].Cause != "directory is not empty" {
+		t.Fatalf("unexpected partial cleanup: %+v", out)
+	}
+	if data, err := os.ReadFile(keep); err != nil || len(data) != 0 {
+		t.Fatalf("failed target changed: %q, %v", data, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "todo")); !os.IsNotExist(err) {
+		t.Fatalf("later target remains: %v", err)
 	}
 }
 
