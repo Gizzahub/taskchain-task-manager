@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,12 +17,22 @@ import (
 // Synthetic authority setup exercises writers without enabling public activation.
 func bindWriterRoleFixture(t *testing.T, dir string, p boardpolicy.Policy) {
 	t.Helper()
-	state := bindAuthorityFixture(t, dir, policyAuthorityBinding{AuthorityID: strings.Repeat("a", 32), Scope: "local"})
+	bindAuthorityFixture(t, dir, policyAuthorityBinding{AuthorityID: strings.Repeat("a", 32), Scope: "local"})
+	setWriterRolePolicy(t, dir, p)
+}
+
+// Preserve the fixture's existing authority, including any shared namespace.
+func setWriterRolePolicy(t *testing.T, dir string, p boardpolicy.Policy) {
+	t.Helper()
 	r, err := openBoard(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Close()
+	state, err := loadPolicyActivation(r)
+	if err != nil {
+		t.Fatal(err)
+	}
 	j, err := loadTransitions(r)
 	if err != nil {
 		t.Fatal(err)
@@ -384,20 +395,78 @@ func TestFileRoleArchiveAdmissionAndRecovery(t *testing.T) {
 	}
 }
 
+// sharedPolicyFixture has already joined both worktrees to the same
+// authority. Install matching synthetic file roles on both sides and in
+// the common state without calling the public policy activation path.
+func sharedWriterRoleFixture(t *testing.T, p boardpolicy.Policy) (string, string) {
+	t.Helper()
+	_, dir, peer := sharedPolicyFixture(t)
+	s, release, err := acquireShared(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := release(); err != nil {
+			t.Error(err)
+		}
+	}()
+	setWriterRolePolicy(t, dir, p)
+	setWriterRolePolicy(t, peer, p)
+	canonical, err := p.Canonical()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := *s.state
+	authority := *state.Policy
+	authority.Canonical, authority.Digest = canonical, bytesDigest(canonical)
+	state.Policy = &authority
+	if err := publishSharedState(s.root, state, false); err != nil {
+		t.Fatal(err)
+	}
+	return dir, peer
+}
+
+func checkSharedWriterRoleRetry(t *testing.T, dir, peer, common string) {
+	t.Helper()
+	state := sharedRepairState(t, common)
+	if state.Policy == nil || state.Policy.Phase != "active" || !slices.Contains(state.Reserved, identityKey("TASK-9")) {
+		t.Fatal("shared policy or reservation missing after retry")
+	}
+	r, err := openBoard(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	ledger, err := loadIDs(r)
+	if err != nil || ledger.Namespace != state.NamespaceID || !slices.Contains(ledger.Reserved, identityKey("TASK-9")) {
+		t.Fatalf("local ledger did not converge: %+v, %v", ledger, err)
+	}
+	for _, board := range []string{dir, peer} {
+		p, err := ReadActivePolicy(board)
+		if err != nil || !p.FileRolesEnabled() {
+			t.Fatalf("shared policy binding lost: %v", err)
+		}
+	}
+}
+
 func TestFileRoleLedgerWriters(t *testing.T) {
 	t.Parallel()
 	for _, version := range []int{4, 5} {
 		for _, operation := range []string{"reserve", "init"} {
-			for _, scope := range []string{"local", "shared"} {
+			for _, scope := range []string{"local", "shared", "shared-policy"} {
 				t.Run(fmt.Sprintf("v%d/%s/%s", version, operation, scope), func(t *testing.T) {
 					var dir, peer, common string
-					if scope == "shared" {
-						_, dir, peer = sharedFixture(t)
-						for _, board := range []string{dir, peer} {
-							bindWriterRoleFixture(t, board, writerRolePolicy(t, version))
-						}
-						if _, err := EnableShared(dir, false); err != nil {
-							t.Fatal(err)
+					if scope != "local" {
+						if scope == "shared-policy" {
+							dir, peer = sharedWriterRoleFixture(t, writerRolePolicy(t, version))
+						} else {
+							_, dir, peer = sharedFixture(t)
+							for _, board := range []string{dir, peer} {
+								bindWriterRoleFixture(t, board, writerRolePolicy(t, version))
+							}
+							if _, err := EnableShared(dir, false); err != nil {
+								t.Fatal(err)
+							}
 						}
 						s, release, err := acquireShared(dir, true)
 						if err != nil {
@@ -460,6 +529,9 @@ func TestFileRoleLedgerWriters(t *testing.T) {
 					}
 					if reflect.DeepEqual(before, snapshot()) {
 						t.Fatal("clean retry did not publish")
+					}
+					if scope == "shared-policy" {
+						checkSharedWriterRoleRetry(t, dir, peer, common)
 					}
 				})
 			}
