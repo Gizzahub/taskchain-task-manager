@@ -28,6 +28,7 @@ func TestWorkViewDirectPrerequisiteDetail(t *testing.T) {
 		{"padded collision", "TASK-2", "TASK-2", "", ParseCard("todo/other.md", []byte("---\nid: TASK-002\n---\n"))},
 		{"prefix collision", "TASK-2", "TASK-2", "", ParseCard("todo/other.md", []byte("---\nid: TASK-2-extra\n---\n"))},
 		{"filename collision", "TASK-2", "TASK-2", "", ParseCard("todo/TASK-2-other.md", nil)},
+		{"repeated extension collision", "TASK-2", "TASK-2", "", ParseCard("todo/TASK-2.md.md", nil)},
 		{"decision", "TASK-7", "TASK-7", "TASK-7: decision required" + route, ParseCard("todo/007.md", []byte("---\nid: TASK-7\nexecution-mode: decision\n---\n"))},
 		{"human", "TASK-7", "TASK-7", "TASK-7: human assignment" + route, ParseCard("todo/007.md", []byte("---\nid: TASK-7\nagent: human\n---\n"))},
 	} {

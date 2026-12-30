@@ -373,7 +373,8 @@ func workDependencyAliases(cards []*Card) []cardIdentifiers {
 	for i, c := range cards {
 		if c != nil {
 			aliases[i].add(c.ID)
-			aliases[i].add(filepath.Base(c.RepoRel()))
+			// Match buildCompletionIndex even for repeated .md suffixes.
+			aliases[i].add(strings.TrimSuffix(filepath.Base(c.RepoRel()), ".md"))
 		}
 	}
 	return aliases
