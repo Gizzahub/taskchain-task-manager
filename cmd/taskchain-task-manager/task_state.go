@@ -97,6 +97,11 @@ func stateHelp(action string) string {
 		argument = "[ISSUE]"
 	}
 	body := "Read-only agent handoff: select and validate state; execution/review requires the referenced Skill."
+	if action == "todo-run" {
+		body += "\nWithout cards, select top-ranked implementation work with valid routing metadata and completed dependencies." +
+			"\nSkip human and external work. Archived completions count toward dependencies." +
+			"\nWith explicit cards, one ineligible card rejects the entire request."
+	}
 	if action == "done-finalize" || action == "issue-promote" {
 		body = "Explicit cards apply by default; --dry-run only prepares candidates. Without cards, returns selection context."
 	}
