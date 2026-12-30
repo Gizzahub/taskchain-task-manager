@@ -1,0 +1,13 @@
+name: task-discover
+description: "Read-only Task Manager discover report for the current repository"
+contract:
+  goal: "Report local evidence without changing the board or contacting a tracker"
+  expected_results:
+    - "A versioned JSON report with coverage and a next action"
+  success_criteria:
+    - "Read failures are reported, never converted to an empty board"
+pipeline_role: worker
+steps:
+  - id: inspect
+    type: shell
+    action: taskchain-task-manager task discover --json

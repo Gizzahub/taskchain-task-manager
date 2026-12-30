@@ -107,6 +107,13 @@ func validateCard(ctx context.Context, root, tasksDir string, card *Card, index 
 		result.Errors = append(result.Errors, Finding{"frontmatter", "Invalid YAML frontmatter: " + err.Error()})
 		return result
 	}
+	if node, ok := fields["origin-key"]; ok {
+		if node.Kind != yaml.ScalarNode || node.Tag != "!!str" {
+			result.addError("origin-key", "origin-key must be a string")
+		} else if err := ValidateOriginKey(node.Value); err != nil {
+			result.addError("origin-key", "origin-key: "+err.Error())
+		}
+	}
 	// A file with neither an id nor a type key is not canonical-shaped; the
 	// schema checks do not apply to it.
 	if _, hasID := fields["id"]; !hasID {

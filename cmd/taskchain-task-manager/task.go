@@ -17,11 +17,11 @@ import (
 // taskUsage is the noun's one-line contract, shown when the noun itself is
 // mistyped. Per-subcommand misuse is reported by the subcommand, at the exit
 // code the pinned reference gives that subcommand's own refusals.
-const taskUsage = "usage: taskchain-task-manager task <list|new|move|archive|resolve|change-id|validate|lint|preflight|gate|gate-evidence|criterion-plan|criterion-verify|criterion-bind|criterion-run-pytest|criterion-attest-pytest|review-receipt|doctor|board|work|recommend|batch-check|promote|issue-promote|plan-promote|backlog-promote|todo-run|doing-resume|review-run|blocked-recover|done-finalize|done-finalize-all|cleanup|maintenance|reconcile|run-doctor|run-start|run-status|run-list|run-handoff-plan|run-finish|run-recover|run-abort|run-close|run-settle|run-discard|integration> ..."
+const taskUsage = "usage: taskchain-task-manager task <discover|diagnose|report-route|list|new|move|archive|resolve|change-id|validate|lint|preflight|gate|gate-evidence|criterion-plan|criterion-verify|criterion-bind|criterion-run-pytest|criterion-attest-pytest|review-receipt|doctor|board|work|recommend|batch-check|promote|issue-promote|plan-promote|backlog-promote|todo-run|doing-resume|review-run|blocked-recover|done-finalize|done-finalize-all|cleanup|maintenance|reconcile|run-doctor|run-start|run-status|run-list|run-handoff-plan|run-finish|run-recover|run-abort|run-close|run-settle|run-discard|integration> ..."
 
 // taskCommandList is the unknown-command diagnostic. It names every command
 // this noun dispatches, in the same order as taskUsage.
-const taskCommandList = "list, new, move, archive, resolve, change-id, validate, lint, preflight, gate, gate-evidence, criterion-plan, criterion-verify, criterion-bind, criterion-run-pytest, criterion-attest-pytest, review-receipt, doctor, board, work, recommend, batch-check, promote, issue-promote, plan-promote, backlog-promote, todo-run, doing-resume, review-run, blocked-recover, done-finalize, done-finalize-all, cleanup, maintenance, reconcile, run-doctor, run-start, run-status, run-list, run-handoff-plan, run-finish, run-recover, run-abort, run-close, run-settle, run-discard, integration"
+const taskCommandList = "discover, diagnose, report-route, list, new, move, archive, resolve, change-id, validate, lint, preflight, gate, gate-evidence, criterion-plan, criterion-verify, criterion-bind, criterion-run-pytest, criterion-attest-pytest, review-receipt, doctor, board, work, recommend, batch-check, promote, issue-promote, plan-promote, backlog-promote, todo-run, doing-resume, review-run, blocked-recover, done-finalize, done-finalize-all, cleanup, maintenance, reconcile, run-doctor, run-start, run-status, run-list, run-handoff-plan, run-finish, run-recover, run-abort, run-close, run-settle, run-discard, integration"
 
 // runTask dispatches the CE-parity `task` noun. The pinned reference splits
 // its refusals two ways, and the split is preserved here: what the caller
@@ -36,6 +36,12 @@ func runTask(args []string, out, errOut io.Writer) int {
 	if args[0] == "--help" || args[0] == "-h" || args[0] == "help" {
 		fmt.Fprintln(out, taskUsage)
 		return 0
+	}
+	switch args[0] {
+	case "report-route":
+		return taskReportRoute(args[1:], out, errOut)
+	case "discover", "diagnose":
+		return taskInspect(args[0], args[1:], out, errOut)
 	}
 	// TASKS_DIR redirects the whole noun at another corpus; an absolute value
 	// is refused once here so no subcommand can silently read an empty board.
@@ -212,16 +218,24 @@ func taskNew(ctx context.Context, args []string, out io.Writer) error {
 	}
 	// Validate what was written rather than trusting the writer: the creator
 	// and the validator are two readings of one contract.
-	verdict, err := validateWrittenCard(ctx, root, result.Path)
+	validate := validateWrittenCard
+	if result.Existing {
+		validate = taskflow.ValidateExistingCard
+	}
+	verdict, err := validate(ctx, root, result.Path)
 	if err != nil {
-		return fmt.Errorf("validate %s after writing it: %w", result.Path, err)
+		return fmt.Errorf("validate %s: %w", result.Path, err)
 	}
 	if asJSON {
 		if err := printNewCardJSON(out, result, verdict); err != nil {
 			return err
 		}
 	} else {
-		fmt.Fprintf(out, "✅ Created %s (%s)\n", result.Path, result.ID)
+		if result.Existing {
+			fmt.Fprintf(out, "✅ Exists %s (%s): origin-key already on the board; nothing created\n", result.Path, result.ID)
+		} else {
+			fmt.Fprintf(out, "✅ Created %s (%s)\n", result.Path, result.ID)
+		}
 		for _, e := range verdict.Errors {
 			fmt.Fprintf(out, "   ❌ %s: %s\n", e.Field, e.Message)
 		}
@@ -233,6 +247,9 @@ func taskNew(ctx context.Context, args []string, out io.Writer) error {
 		}
 	}
 	if !verdict.Valid() {
+		if result.Existing {
+			return fmt.Errorf("existing card %s does not validate", result.Path)
+		}
 		return fmt.Errorf("%s was written but does not validate", result.Path)
 	}
 	return nil
@@ -249,6 +266,16 @@ func parseTaskNewArgs(args []string, out io.Writer) (taskflow.NewCardOptions, bo
 			return opts, false, nil
 		case arg == "--json":
 			asJSON = true
+		case arg == "--origin-key":
+			if opts.OriginKey != "" {
+				return opts, false, usagef("--origin-key may be supplied only once")
+			}
+			value, err := flagValue(args, i)
+			if err != nil || value == "" || strings.HasPrefix(value, "--") {
+				return opts, false, usagef("--origin-key needs a value; omit the flag for an unkeyed create")
+			}
+			opts.OriginKey = value
+			i++
 		case arg == "--discovered-in":
 			value, err := flagValue(args, i)
 			if err != nil {
@@ -279,7 +306,7 @@ func parseTaskNewArgs(args []string, out io.Writer) (taskflow.NewCardOptions, bo
 				continue
 			}
 			if strings.HasPrefix(arg, "-") {
-				return opts, false, usagef("unknown argument %s (valid: --id, --title, --slug, --type, --priority, --effort, --exec-tier, --agent, --criterion, --discovered-in, --json, --help, -h)", arg)
+				return opts, false, usagef("unknown argument %s (valid: --id, --title, --slug, --type, --priority, --effort, --exec-tier, --agent, --criterion, --discovered-in, --origin-key, --json, --help, -h)", arg)
 			}
 			if opts.Kind != "" {
 				return opts, false, usagef("one kind only; got %q and %q", opts.Kind, arg)
@@ -339,6 +366,7 @@ func flagValue(args []string, i int) (string, error) {
 // verdict the prose prints, so a script gating on either sees one truth.
 func printNewCardJSON(out io.Writer, result *taskflow.NewCardResult, verdict taskflow.ValidationResult) error {
 	payload := struct {
+		Existing bool     `json:"existing"`
 		Path     string   `json:"path"`
 		ID       string   `json:"id"`
 		Kind     string   `json:"kind"`
@@ -346,7 +374,7 @@ func printNewCardJSON(out io.Writer, result *taskflow.NewCardResult, verdict tas
 		Errors   []string `json:"errors"`
 		Warnings []string `json:"warnings"`
 	}{
-		Path: result.Path, ID: result.ID, Kind: result.Kind,
+		Existing: result.Existing, Path: result.Path, ID: result.ID, Kind: result.Kind,
 		Valid: verdict.Valid(), Errors: []string{}, Warnings: []string{},
 	}
 	for _, e := range verdict.Errors {

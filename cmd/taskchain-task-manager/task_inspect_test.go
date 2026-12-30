@@ -1,0 +1,117 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/taskflow"
+)
+
+func inspectCLI(t *testing.T, args ...string) taskflow.Inspection {
+	t.Helper()
+	var out, diag bytes.Buffer
+	if n := runTask(args, &out, &diag); n != 0 || diag.Len() != 0 {
+		t.Fatalf("%v: %d %s", args, n, diag.String())
+	}
+	var r taskflow.Inspection
+	if err := json.Unmarshal(out.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestBoardInspectionRoutes(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TASKS_DIR", "/invalid")
+	t.Setenv("TASKCHAIN_TRACKER", "")
+	for _, mode := range []string{"discover", "diagnose"} {
+		for _, tracker := range []string{"unknown", "external", "none"} {
+			r := inspectCLI(t, mode, "--tracker", tracker, "--json")
+			if r.Tracker != tracker || r.Coverage != "not-scanned" || len(r.Cards) != 0 || len(r.Signals) != 0 {
+				t.Fatal(r)
+			}
+		}
+	}
+	if entries, err := os.ReadDir("."); err != nil || len(entries) != 0 {
+		t.Fatal(entries, err)
+	}
+	if err := os.WriteFile("tasks", []byte("not a board"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if r := inspectCLI(t, "discover"); r.Tracker != "unknown" || len(r.Signals) != 1 {
+		t.Fatal(r)
+	}
+	t.Setenv("TASKCHAIN_TRACKER", "external")
+	if r := inspectCLI(t, "diagnose"); len(r.Signals) != 0 {
+		t.Fatal(r)
+	}
+	t.Setenv("TASKS_DIR", "tasks")
+	for _, args := range [][]string{{"diagnose", "--tracker", "local"}, {"discover", "--tracker", "other"}, {"discover", "--tracker", "local", "--tracker", "none"}, {"diagnose", "--apply"}} {
+		var out, diag bytes.Buffer
+		if runTask(args, &out, &diag) == 0 || out.Len() != 0 || diag.Len() == 0 {
+			t.Fatal(args, out.String(), diag.String())
+		}
+	}
+}
+
+func TestBoardInspectionEvidence(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TASKCHAIN_TRACKER", "local")
+	t.Setenv("TASKS_DIR", "work")
+	files := map[string]string{
+		"blocked/001-a.md":       "---\nid: TASK-001\norigin-key: cause/a\ndepends-on: [TASK-2, TASK-99]\n---\n## Completion Criteria\n- [x] Built\n- [ ] Inspect | verify: human — owner\n",
+		"_archive/done/002-b.md": "---\nid: TASK-002\norigin-key: cause/a\n---\n",
+		"todo/003-c.md":          "---\nid: TASK-003\nagent: human\nexec-tier: strong\n---\n",
+		"doing/004-d.md":         "---\nid: TASK-004\n---\n## Completion Criteria\n- [x] First\n- [ ] One | verify: `touch executed`\n- [ ] Two | verify: `touch executed`\n",
+		"review/004-e.md":        "---\nid: TASK-4\n---\n",
+	}
+	for name, body := range files {
+		path := filepath.Join("work", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := inspectCLI(t, "discover")
+	if len(d.Cards) != len(files) || len(d.Findings) != 0 || d.Board != "work" {
+		t.Fatal(d)
+	}
+	r := inspectCLI(t, "diagnose")
+	counts := map[string]int{}
+	for _, f := range r.Findings {
+		counts[f.Code]++
+		if f.Evidence == "" || f.Next == "" || f.Path == "" || strings.Contains(f.Evidence, "touch") {
+			t.Fatal(f)
+		}
+	}
+	for code, want := range map[string]int{"completed-dependency": 1, "dependency-not-seen": 1, "human-verification-only": 1, "partial-criteria": 1, "repeated-check": 1, "duplicate-id": 2, "duplicate-origin": 2, "human-execution-tier": 1} {
+		if counts[code] != want {
+			t.Fatalf("%s: %+v", code, r)
+		}
+	}
+	if err := filepath.WalkDir(".", func(path string, e os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if e.IsDir() {
+			if path != "." && path != "work" && !strings.HasPrefix(path, "work/") {
+				t.Fatal(path)
+			}
+			return nil
+		}
+		raw, err := os.ReadFile(path)
+		body, ok := files[strings.TrimPrefix(filepath.ToSlash(path), "work/")]
+		if err != nil || !ok || string(raw) != body {
+			t.Fatalf("unexpected change %s", path)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

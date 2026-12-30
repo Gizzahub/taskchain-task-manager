@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -9,7 +11,7 @@ import (
 	"github.com/Gizzahub/taskchain-task-manager/internal/taskflow"
 )
 
-const listUsage = "usage: taskchain-task-manager task list [--status pending|in-progress|review|blocked|done|cancelled] [--priority P0|P1|P2|P3] [--category CATEGORY] [--kind task|issue|plan|backlog] [--state open|blocked|promoted|resolved] [--summary] [--json]"
+const listUsage = "usage: taskchain-task-manager task list [--status pending|in-progress|review|blocked|done|cancelled] [--priority P0|P1|P2|P3] [--category CATEGORY] [--kind task|issue|plan|backlog] [--state open|blocked|promoted|resolved] [--summary] [--json]\n       taskchain-task-manager task list --origin-key K --json"
 
 func taskList(args []string, out io.Writer) error {
 	opts, filter, err := parseTaskListArgs(args, out)
@@ -19,6 +21,9 @@ func taskList(args []string, out io.Writer) error {
 	root, err := os.Getwd()
 	if err != nil {
 		return fmt.Errorf("get working directory: %w", err)
+	}
+	if opts.originKey != "" {
+		return listOriginKey(out, root, opts.originKey)
 	}
 	if !filter.Active() && !opts.summary {
 		if opts.asJSON {
@@ -41,9 +46,11 @@ func taskList(args []string, out io.Writer) error {
 }
 
 type listOpts struct {
-	asJSON  bool
-	summary bool
-	help    bool
+	originKey string
+	filtered  bool
+	asJSON    bool
+	summary   bool
+	help      bool
 }
 
 func parseTaskListArgs(args []string, out io.Writer) (listOpts, taskflow.ListFilter, error) {
@@ -59,7 +66,18 @@ func parseTaskListArgs(args []string, out io.Writer) (listOpts, taskflow.ListFil
 			opts.asJSON = true
 		case "--summary":
 			opts.summary = true
+		case "--origin-key":
+			if opts.originKey != "" {
+				return opts, filter, usagef("--origin-key may be supplied only once")
+			}
+			value, err := flagValue(args, i)
+			if err != nil || value == "" || strings.HasPrefix(value, "--") {
+				return opts, filter, usagef("--origin-key needs a value")
+			}
+			opts.originKey = value
+			i++
 		case "--status", "--priority", "--category", "--kind", "--state":
+			opts.filtered = true
 			value, err := flagValue(args, i)
 			if err != nil {
 				return opts, filter, err
@@ -91,12 +109,35 @@ func parseTaskListArgs(args []string, out io.Writer) (listOpts, taskflow.ListFil
 			}
 		default:
 			if strings.HasPrefix(arg, "-") {
-				return opts, filter, fmt.Errorf("unknown flag: %s (valid: --status, --priority, --category, --kind, --state, --summary, --json, --help, -h)", arg)
+				return opts, filter, fmt.Errorf("unknown flag: %s (valid: --status, --priority, --category, --kind, --state, --summary, --origin-key, --json, --help, -h)", arg)
 			}
 			return opts, filter, usagef("unexpected argument: %s", arg)
 		}
 	}
+	if opts.originKey != "" && (!opts.asJSON || opts.summary || opts.filtered) {
+		return opts, filter, usagef("--origin-key requires --json and cannot be combined with other filters or --summary")
+	}
 	return opts, filter, nil
+}
+
+func listOriginKey(out io.Writer, root, key string) error {
+	cards, err := taskflow.FindOriginKey(root, key)
+	if errors.Is(err, taskflow.ErrNewCardInput) {
+		return usagef("%s", err)
+	}
+	if err != nil {
+		return err
+	}
+	type match struct {
+		ID     string          `json:"id"`
+		Path   string          `json:"path"`
+		Status taskflow.Status `json:"status"`
+	}
+	matches := make([]match, 0, len(cards))
+	for _, card := range cards {
+		matches = append(matches, match{ID: card.ID, Path: card.RepoRel(), Status: card.Status})
+	}
+	return json.NewEncoder(out).Encode(matches)
 }
 
 func oneOf(value string, valid ...string) bool {

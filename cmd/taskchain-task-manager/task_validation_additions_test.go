@@ -29,7 +29,7 @@ func TestValidationCommandRefusals(t *testing.T) {
 	}{
 		{"unknown command", []string{"nope"}, 1, unknownTaskCommandText("nope"), "", ""},
 		{"list help", []string{"list", "--help"}, 0, "", "usage: taskchain-task-manager task list ", ""},
-		{"list unknown flag", []string{"list", "--priority=P2"}, 1, "unknown flag: --priority=P2 (valid: --status, --priority, --category, --kind, --state, --summary, --json, --help, -h)", "", ""},
+		{"list unknown flag", []string{"list", "--priority=P2"}, 1, "unknown flag: --priority=P2 (valid: --status, --priority, --category, --kind, --state, --summary, --origin-key, --json, --help, -h)", "", ""},
 		{"list priority vocab", []string{"list", "--priority", "high"}, 1, "unknown --priority value: high (valid: P0, P1, P2, P3)", "", ""},
 		{"list priority missing", []string{"list", "--priority"}, 1, "--priority needs a value", "", ""},
 		{"list positional", []string{"list", "tasks/todo/001-probe.md"}, 2, "unexpected argument: tasks/todo/001-probe.md", "", ""},

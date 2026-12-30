@@ -33,7 +33,14 @@ similar title alone is not a match. For several declared boards use the
 If a board or card could not be read, report that gap. Do not claim that no
 duplicate exists.
 
-When the board writer supports an origin key, build it from the component and
+With the product writer, run `taskchain-task-manager task list --origin-key K --json`
+before registration. Inspect every match, including archived cards. A read error
+leaves coverage unknown. Never probe with a create command. Only for an
+authorized new card pass `--origin-key K` to `taskchain-task-manager task new`
+and inspect the JSON `existing` flag with `--json`. For other writers follow
+their declared lookup and creation procedures.
+
+Build an origin key from the component and
 the cause. Leave out session, date, run number and title. A card that collects
 several causes gets no key. State the cause of each item instead. The key finds
 exact matches only and is not a lock:
@@ -66,7 +73,10 @@ To group existing cards for execution, follow the
 ## 3. Deliver to the owning repository
 
 Do not edit product files that another repository owns. Read the report route
-that repository declares:
+that repository declares. For the product's issue-reporting declaration run
+`taskchain-task-manager task report-route --json` in that repository. A failure
+leaves the route unresolved. This result decides where to report a finding,
+never which tracker owns the work.
 
 | Route | Action |
 |---|---|

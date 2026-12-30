@@ -32,15 +32,16 @@ var (
 
 // NewCardOptions describes the card to create. Kind and Title are required.
 type NewCardOptions struct {
-	Kind     string
-	ID       string
-	Title    string
-	Slug     string
-	Type     string
-	Priority string
-	Effort   string
-	ExecTier string
-	Agent    string
+	Kind      string
+	ID        string
+	Title     string
+	Slug      string
+	Type      string
+	Priority  string
+	Effort    string
+	ExecTier  string
+	Agent     string
+	OriginKey string
 	// Created is the YYYY-MM-DD stamp; the caller supplies it so the creator
 	// stays deterministic.
 	Created string
@@ -57,10 +58,11 @@ type NewCardOptions struct {
 
 // NewCardResult is where the card landed and what it is.
 type NewCardResult struct {
-	Path    string
-	ID      string
-	Kind    string
-	Content string
+	Path     string
+	ID       string
+	Kind     string
+	Content  string
+	Existing bool
 }
 
 // Create writes the card and returns where it went. It refuses before touching
@@ -133,6 +135,12 @@ func Create(ctx context.Context, opts NewCardOptions) (*NewCardResult, error) {
 	}
 	if strings.ContainsAny(opts.DiscoveredIn, "\r\n") {
 		return nil, fmt.Errorf("%w: --discovered-in must be a single-line reference", ErrNewCardInput)
+	}
+	if opts.OriginKey != "" {
+		existing, err := existingOriginCard(opts.Root, opts.OriginKey, kind)
+		if err != nil || existing != nil {
+			return existing, err
+		}
 	}
 
 	// The id is taken LAST because taking it is a WRITE: the reservation
@@ -348,6 +356,9 @@ func render(kind, id string, f cardFields, opts NewCardOptions) string {
 	var b strings.Builder
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "id: %s\n", id)
+	if opts.OriginKey != "" {
+		fmt.Fprintf(&b, "origin-key: %q\n", opts.OriginKey)
+	}
 	fmt.Fprintf(&b, "title: %s\n", yamlQuote(strings.TrimSpace(opts.Title)))
 	fmt.Fprintf(&b, "type: %s\n", f.Type)
 	if f.Priority != "" {
