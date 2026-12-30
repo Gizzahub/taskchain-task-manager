@@ -113,11 +113,20 @@ func TestFileRoleWritersAcceptUnprojectedBoard(t *testing.T) {
 
 func TestFileRolePendingRecoveryDoesNotReadmitCurrentBoard(t *testing.T) {
 	t.Parallel()
+	for _, version := range []int{4, 5} {
+		t.Run(string(rune('0'+version)), func(t *testing.T) {
+			checkFileRolePendingRecovery(t, version)
+		})
+	}
+}
+
+func checkFileRolePendingRecovery(t *testing.T, version int) {
+	t.Helper()
 	for _, phase := range []string{"after-journal", "after-target", "after-source", "after-receipt"} {
 		for _, recoverOnly := range []bool{false, true} {
 			t.Run(phase+"/"+map[bool]string{false: "transition", true: "recover"}[recoverOnly], func(t *testing.T) {
 				dir, req, _, want := transitionFixture(t)
-				p := writerRolePolicy(t, 5)
+				p := writerRolePolicy(t, version)
 				bindWriterRoleFixture(t, dir, p)
 				stop := errors.New("synthetic interruption")
 				if _, err := transitionWithStep(dir, req, func(at string) error {
@@ -147,6 +156,10 @@ func TestFileRolePendingRecoveryDoesNotReadmitCurrentBoard(t *testing.T) {
 				raw, err := os.ReadFile(filepath.Join(dir, result.Path))
 				if err != nil || !bytes.Equal(raw, want) {
 					t.Fatalf("recovery changed unrelated bytes: %q, %v", raw, err)
+				}
+				external, err := os.ReadFile(filepath.Join(dir, "README.md"))
+				if err != nil || string(external) != "external unassigned file" {
+					t.Fatalf("recovery changed the unassigned file: %q, %v", external, err)
 				}
 				before := boardBytes(t, dir)
 				if _, err := Transition(dir, req); err != nil {
