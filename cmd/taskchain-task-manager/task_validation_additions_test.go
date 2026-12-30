@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,7 +53,7 @@ func TestValidationCommandRefusals(t *testing.T) {
 		{"review none", []string{"review-receipt"}, 1, "task review-receipt requires exactly one card path", "", ""},
 		{"review flag", []string{"review-receipt", "--json"}, 1, "task review-receipt requires exactly one card path", "", ""},
 		{"review help extra", []string{"review-receipt", "--help", "card.md"}, 1, "task review-receipt requires exactly one card path", "", ""},
-		{"review help", []string{"review-receipt", "--help"}, 0, "", "usage: taskchain-task-manager task review-receipt CARD\n", ""},
+		{"review help", []string{"review-receipt", "--help"}, 0, "", "usage: taskchain-task-manager task review-receipt CARD_PATH\nUse the card file path from review-run. A task ID alone is insufficient.\n", ""},
 		{"doctor unknown", []string{"doctor", "--bogus"}, 2, "unknown flag --bogus (valid: --json, --capability, --help, -h)", "", ""},
 		{"doctor capability", []string{"doctor", "--capability", "other"}, 2, "capability mismatch: want other have ce.task.gate-doctor/v2", "", ""},
 		{"doctor capability missing", []string{"doctor", "--capability"}, 2, "flag --capability requires a value", "", ""},
@@ -449,6 +451,28 @@ func TestValidateAllBaseDoesNotProbeWorktree(t *testing.T) {
 	code, stdout, stderr := runTaskOut(t, "validate", "--all", "--base", "HEAD")
 	if code != 0 || stderr != "" || strings.Contains(stdout, "Criterion already passes") {
 		t.Fatalf("base probed mutable worktree: code=%d stderr=%q stdout=%q", code, stderr, stdout)
+	}
+}
+
+func TestBoardInspectionReviewReceiptCardPath(t *testing.T) {
+	t.Chdir(t.TempDir())
+	code, stdout, stderr := runTaskOut(t, "review-receipt", "--help")
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "CARD_PATH") || !strings.Contains(stdout, "A task ID alone is insufficient") {
+		t.Fatalf("help code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+
+	code, stdout, stderr = runTaskOut(t, "review-receipt", "TASK-001")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "read review card TASK-001:") ||
+		!strings.Contains(stderr, "Use the card file path from review-run. A task ID alone is insufficient") {
+		t.Fatalf("missing file code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if err := taskReviewReceipt([]string{"TASK-001"}, io.Discard); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing file cause=%v", err)
+	}
+
+	code, stdout, stderr = runTaskOut(t, "review-receipt", ".")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "read review card .:") || strings.Contains(stderr, "A task ID alone is insufficient") {
+		t.Fatalf("directory code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
 

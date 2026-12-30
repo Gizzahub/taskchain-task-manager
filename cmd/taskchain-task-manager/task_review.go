@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -9,7 +10,8 @@ import (
 	"github.com/Gizzahub/taskchain-task-manager/internal/taskflow"
 )
 
-const reviewUsage = "usage: taskchain-task-manager task review-receipt CARD"
+const reviewPathHint = "Use the card file path from review-run. A task ID alone is insufficient."
+const reviewUsage = "usage: taskchain-task-manager task review-receipt CARD_PATH\n" + reviewPathHint
 
 func taskReviewReceipt(args []string, out io.Writer) error {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
@@ -22,6 +24,9 @@ func taskReviewReceipt(args []string, out io.Writer) error {
 	path := args[0]
 	raw, err := os.ReadFile(path)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			err = fmt.Errorf("%w\n%s", err, reviewPathHint)
+		}
 		return fmt.Errorf("read review card %s: %w", path, err)
 	}
 	payload, err := taskflow.NewReviewReceiptJSON(string(raw))

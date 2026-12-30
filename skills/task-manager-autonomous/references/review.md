@@ -25,10 +25,13 @@ a card. Stop on a mismatched handoff or an unavailable source.
    Separate passing review, approved waiver, integration and finalization.
 
 The host records the actual reviewer, subject, verdict and time. When the
-writer requires a local digest, `taskchain-task-manager task review-receipt
-CARD` produces the canonical card digest and tool identity on stdout. It
-does not perform a review or establish delivery. Recheck the subject before
-recording it. Use [disposition](disposition.md) only for separately requested
+writer requires a local digest, run `taskchain-task-manager task review-receipt CARD_PATH`
+from the repository root. Use the matched candidate's `path` from the
+`review-run` JSON, including the board directory. A card ID can select a
+candidate but cannot locate its file for this command. If the path no longer
+exists, recheck the card's identity and zone before recording anything.
+The receipt contains the canonical card digest and tool identity. It does
+not perform a review or establish delivery. Use [disposition](disposition.md) only for separately requested
 recovery or finalization.
 
 ## When the candidate or target moves
