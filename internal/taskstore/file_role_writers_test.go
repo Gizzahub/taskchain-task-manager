@@ -249,3 +249,63 @@ func TestFileRoleContextReplayAfterBoardDrift(t *testing.T) {
 		})
 	}
 }
+
+func TestFileRoleBundleResumeAfterBoardDrift(t *testing.T) {
+	t.Parallel()
+	for _, version := range []int{4, 5} {
+		for _, phase := range []string{"after-pending-journal", "after-card-0", "after-batch"} {
+			t.Run(string(rune('0'+version))+"/"+phase, func(t *testing.T) {
+				dir := configuredFixture(t)
+				raw := publicationRequest(t, dir)
+				bindWriterRoleFixture(t, dir, writerRolePolicy(t, version))
+				stop := errors.New("interrupt bundle publication")
+				_, err := publishBundleWithStep(dir, raw, BundleOptions{Adopt: true}, func(at string) error {
+					if at == phase {
+						return stop
+					}
+					return nil
+				})
+				if !errors.Is(err, stop) {
+					t.Fatalf("did not reach %s: %v", phase, err)
+				}
+
+				discoveryFile(t, dir, "unexpected.bin", "external\r\n")
+				before := boardBytes(t, dir)
+				if _, err := PublishBundle(dir, raw, BundleOptions{}); err == nil || !strings.Contains(err.Error(), "explicit resume") {
+					t.Fatalf("implicit resume: %v", err)
+				}
+				fresh, _ := bundleFixture(t)
+				fresh.RequestID = strings.Repeat("b", 32)
+				fresh.Batch.ID = "BATCH-" + strings.Repeat("b", 32)
+				next, err := parsedBundle(t, fresh).Canonical()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := PublishBundle(dir, next, BundleOptions{Resume: true}); err == nil || !strings.Contains(err.Error(), "no recorded transaction") {
+					t.Fatalf("unrelated resume: %v", err)
+				}
+				if !reflect.DeepEqual(before, boardBytes(t, dir)) {
+					t.Fatal("refused resume changed the pending board")
+				}
+
+				got, err := PublishBundle(dir, raw, BundleOptions{Resume: true})
+				if err != nil || !got.Replayed || got.Status != "completed" || len(got.Tasks) != 2 || got.Tasks[0].ID != "TASK-1" || got.Tasks[1].ID != "TASK-2" {
+					t.Fatalf("exact resume = %+v, %v", got, err)
+				}
+				after := boardBytes(t, dir)
+				if after["unexpected.bin"] != before["unexpected.bin"] {
+					t.Fatal("resume modified external file")
+				}
+				if replay, err := PublishBundle(dir, raw, BundleOptions{}); err != nil || !reflect.DeepEqual(replay, got) {
+					t.Fatalf("completed replay = %+v, %v", replay, err)
+				}
+				if _, err := PublishBundle(dir, next, BundleOptions{}); err == nil || !strings.Contains(err.Error(), "file-role admission") || !strings.Contains(err.Error(), "unexpected.bin") {
+					t.Fatalf("new bundle must recheck the board: %v", err)
+				}
+				if !reflect.DeepEqual(after, boardBytes(t, dir)) {
+					t.Fatal("receipt replay or rejected publication changed the board")
+				}
+			})
+		}
+	}
+}
