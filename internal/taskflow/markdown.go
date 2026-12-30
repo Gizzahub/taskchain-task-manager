@@ -110,6 +110,36 @@ func balancedCodeSpan(s string) (content string, end int, ok bool) {
 	return "", 0, false
 }
 
+// rewriteView masks code spans for syntax matching. Preserve byte offsets so
+// edits and link labels can be taken from the original line, including UTF-8.
+func rewriteView(line string) string {
+	var view []byte
+	for i := 0; i < len(line); {
+		if line[i] != '`' {
+			i++
+			continue
+		}
+		_, end, ok := balancedCodeSpan(line[i:])
+		if !ok {
+			for i < len(line) && line[i] == '`' {
+				i++
+			}
+			continue
+		}
+		if view == nil {
+			view = []byte(line)
+		}
+		for j := i; j < i+end; j++ {
+			view[j] = 'x'
+		}
+		i += end
+	}
+	if view == nil {
+		return line
+	}
+	return string(view)
+}
+
 // --- criteria scanning -------------------------------------------------------
 
 var criterionCheckboxRe = regexp.MustCompile(`^-\s*\[([ xX>])\]\s+(.*)$`)
@@ -541,8 +571,9 @@ func rewriteRelativeLinks(content, docDir, matchResolved, newLiteral string) (st
 func rewriteLinksOnLine(line string, lineNo int, docDir, matchResolved, newLiteral string) (string, []LinkRewrite) {
 	var rewrites []LinkRewrite
 	var b strings.Builder
+	view := rewriteView(line)
 	for i := 0; i < len(line); {
-		m := markdownLinkRe.FindStringSubmatchIndex(line[i:])
+		m := markdownLinkRe.FindStringSubmatchIndex(view[i:])
 		if m == nil {
 			b.WriteString(line[i:])
 			break

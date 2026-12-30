@@ -166,7 +166,7 @@ func replaceFirstStatusCellOutsideFences(content string, status Status) (string,
 	replaced := false
 	for _, raw := range strings.SplitAfter(content, "\n") {
 		if !replaced && fences.Classify(raw) == OutsideFence {
-			if loc := statusCellRe.FindStringSubmatchIndex(raw); loc != nil {
+			if loc := statusCellRe.FindStringSubmatchIndex(rewriteView(raw)); loc != nil {
 				// loc[4]:loc[5] is the old cell text; everything before it is
 				// the `**Status** | ` separator, loc[6]: is the row's spacing
 				// and remaining columns. Only the cell text is rewritten.

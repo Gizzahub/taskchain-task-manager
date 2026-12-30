@@ -395,8 +395,9 @@ func retargetOutbound(content, oldDir, newDir string) (string, []LinkRewrite) {
 func retargetLineOutbound(line string, lineNo int, oldDir, newDir string) (string, []LinkRewrite) {
 	var rewrites []LinkRewrite
 	var b strings.Builder
+	view := rewriteView(line)
 	for i := 0; i < len(line); {
-		m := markdownLinkRe.FindStringSubmatchIndex(line[i:])
+		m := markdownLinkRe.FindStringSubmatchIndex(view[i:])
 		if m == nil {
 			b.WriteString(line[i:])
 			break
