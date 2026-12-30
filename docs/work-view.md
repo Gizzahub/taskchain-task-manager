@@ -19,7 +19,23 @@
 재개 후보, 차단, 확인 필요, 대기, 일시 중지 순으로 건수와 각 상태의 숫자형
 TASK ID를 최대 세 개씩 한 줄로 표시한다. 해당 작업이 없으면 출력하지 않는다.
 제목과 다음 행동 등은 `task work session --json`의 `work` 배열에서 확인한다.
+JSON에는 비차단 관찰이나 관찰 오류가 있는 항목도 포함된다.
 세션 시작 훅에는 요약만 전달한다.
+
+### 세션 결과가 비어 있을 때
+
+`{"outputVersion":1,"work":[]}`는 이번 조회에서 세션에 표시할 항목이 없다는 뜻이다.
+예를 들어 의존성이 없고 별도 관찰도 없는 `todo` 카드 한 장은 세션에서 빠지지만
+`taskchain-task-manager task board --work --json`에는 나온다.
+
+1. 프로젝트가 지정한 보드와 작성 주체를 확인한다. `taskchain-task-manager task discover --tracker unknown --json`의
+   `coverage: not-scanned`는 카드 조회 전 상태다. [보드 조사](board-inspection.md)를 따른다.
+2. 로컬 보드를 쓰는 경우 `TASKS_DIR`(기본 `tasks`)과 저장소 루트를 확인한 뒤
+   `taskchain-task-manager task board --work --json`으로 열린 카드를 조회한다.
+   보드 경로가 없을 때도 목록은 비어 있다. 외부 보드는 해당 도구에서 확인한다.
+3. 카드에 연결하지 않은 CI 요청은 세션에 나타나지 않는다. 예를 들어 DVA 검사를
+   제출했다면 `dva ci queue show <요청 ID>`에서 저장소, 커밋, 프로필과 현재 상태를
+   확인한다. 요청이 대기 중이면 기존 ID를 유지하고 해당 결과가 필요한 작업만 기다린다.
 
 버전 2의 DVA 요청은 저장된 관측을 버리고 로컬 큐와 로컬 Git 참조를 다시 확인한다.
 Git과 DVA 조회가 공유하는 1.2초 안에 확인하지 못한 요청은 `unknown`으로 남는다.
