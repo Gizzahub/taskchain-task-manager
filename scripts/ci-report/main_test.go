@@ -10,6 +10,7 @@ import (
 func TestReportSeparatesSubtestsAndPackages(t *testing.T) {
 	const input = `{"Action":"start","Package":"p"}
 {"Action":"run","Package":"p","Test":"TestA"}
+{"Action":"start","Package":"q"}
 {"Action":"run","Package":"q","Test":"TestA"}
 {"Action":"output","Package":"q","Test":"TestA","Output":"private line"}
 {"Action":"run","Package":"p","Test":"TestA/one"}
@@ -20,6 +21,7 @@ func TestReportSeparatesSubtestsAndPackages(t *testing.T) {
 {"Action":"pass","Package":"p","Test":"TestA/one","Elapsed":0.02}
 {"Action":"pass","Package":"p","Test":"TestA"}
 {"Action":"pass","Package":"p"}
+{"Action":"start","Package":"empty"}
 {"Action":"skip","Package":"empty"}
 `
 	var out, log strings.Builder
@@ -36,7 +38,8 @@ func TestReportSeparatesSubtestsAndPackages(t *testing.T) {
 }
 
 func TestFailureKeepsEvidenceAndDiagnosticsSeparate(t *testing.T) {
-	const input = `{"Action":"run","Package":"p","Test":"TestA"}
+	const input = `{"Action":"start","Package":"p"}
+{"Action":"run","Package":"p","Test":"TestA"}
 {"Action":"output","Package":"p","Test":"TestA","Output":"failure detail"}
 {"Action":"fail","Package":"p","Test":"TestA"}
 {"Action":"fail","Package":"p"}
@@ -54,14 +57,24 @@ type brokenWriter struct{}
 func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestReportRejectsMissingOrBrokenEvidence(t *testing.T) {
+	const start = `{"Action":"start","Package":"p"}`
 	const run = `{"Action":"run","Package":"p","Test":"TestA"}`
 	const pass = `{"Action":"pass","Package":"p","Test":"TestA"}`
-	for _, input := range []string{"", "{", run, pass, run + run, run + pass + pass, run + pass + "{", strings.Replace(run+pass, "TestA", "TestB", 1), `{"Action":"run","Test":"TestA"}`} {
+	const end = `{"Action":"pass","Package":"p"}`
+	const other = `{"Action":"start","Package":"q"}`
+	const complete = start + run + pass + end
+	for _, input := range []string{
+		"", "{", start + end, start + run, start + pass, start + run + run,
+		start + run + pass + pass, complete + "{", complete + end,
+		run + pass + end, start + run + pass, start + run + other + pass + end,
+		strings.Replace(complete, "TestA", "TestB", 1),
+		`{"Action":"run","Test":"TestA"}`,
+	} {
 		if _, err := report(strings.NewReader(input), io.Discard, io.Discard); err == nil {
 			t.Errorf("accepted %q", input)
 		}
 	}
-	if _, err := report(strings.NewReader(run+pass), brokenWriter{}, io.Discard); !errors.Is(err, io.ErrClosedPipe) {
+	if _, err := report(strings.NewReader(complete), brokenWriter{}, io.Discard); !errors.Is(err, io.ErrClosedPipe) {
 		t.Fatalf("report write error = %v", err)
 	}
 }

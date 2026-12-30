@@ -27,6 +27,7 @@ func report(input io.Reader, artifact, log io.Writer) (counts, error) {
 	tails := make(map[string][]byte)
 	type key struct{ pkg, test string }
 	active := make(map[key]bool)
+	packages := make(map[string]bool)
 	for {
 		var e struct {
 			event
@@ -38,6 +39,12 @@ func report(input io.Reader, artifact, log io.Writer) (counts, error) {
 			return totals, err
 		}
 		switch e.Action {
+		case "start":
+			if e.Package == "" || e.Test != "" || packages[e.Package] {
+				return totals, fmt.Errorf("invalid package start for %q", e.Package)
+			}
+			packages[e.Package] = true
+			continue
 		case "build-output":
 			fmt.Fprintf(log, "build: %q\n", e.Output)
 			continue
@@ -53,16 +60,20 @@ func report(input io.Reader, artifact, log io.Writer) (counts, error) {
 		default:
 			continue
 		}
+		if !packages[e.Package] {
+			return totals, fmt.Errorf("event outside active package %q", e.Package)
+		}
 		if e.Test == "" {
+			if e.Action == "run" {
+				return totals, errors.New("run event has no test name")
+			}
+			delete(packages, e.Package)
 			if e.Action == "fail" {
 				fmt.Fprintf(log, "failed package output: %q\n", tails[e.Package])
 			}
 			fmt.Fprintf(log, "package %s %s (%.3fs)\n", e.Action, e.Package, e.Elapsed)
 			delete(tails, e.Package)
 			continue
-		}
-		if e.Package == "" {
-			return totals, errors.New("missing package in test event")
 		}
 		k := key{e.Package, e.Test}
 		if (e.Action == "run") == active[k] {
@@ -88,7 +99,7 @@ func report(input io.Reader, artifact, log io.Writer) (counts, error) {
 			fmt.Fprintf(log, "test %s %s %q\n", e.Action, e.Package, e.Test)
 		}
 	}
-	if totals.run == 0 || len(active) != 0 {
+	if totals.run == 0 || len(active) != 0 || len(packages) != 0 {
 		return totals, errors.New("empty or incomplete test event stream")
 	}
 	return totals, nil
