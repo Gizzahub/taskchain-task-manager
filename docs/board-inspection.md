@@ -86,7 +86,8 @@ taskchain-task-manager task improve --tracker local --writer taskchain-task-mana
 `--writer taskchain-task-manager`를 명시한다. `--id`에는 승인한 카드 ID,
 `--approve`에는 해당 `review.digest`, `--owner`에는 기존 점유자,
 `--request-id`에는 새 소문자 16진수 32자 요청 ID를 넣는다. `--token-stdin`으로
-점유 토큰 한 개를 비공개 표준 입력으로 보내고 입력을 닫는다. 토큰을 인수나 보고서에
+점유 토큰 한 개를 비공개 표준 입력으로 보내고 입력을 닫는다.
+점유자 이름이 하이픈으로 시작하면 적용과 복구에서 모두 `--owner=-name` 형식을 쓴다. 토큰을 인수나 보고서에
 기록하지 않는다. 승인값은 변경 범위를 고정한다. 권한은 호스트와 기존 점유에서 확인한다.
 
 현재 작업 공간에서 제안을 재계산하고 작성기 잠금 안에서 원본, 경로와 정책을 다시

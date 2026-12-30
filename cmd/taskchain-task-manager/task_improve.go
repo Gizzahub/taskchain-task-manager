@@ -17,15 +17,28 @@ taskchain-task-manager task improve --apply --tracker local --writer taskchain-t
 
 Preview is read-only. Guided selection never applies a change. Apply requires
 one approved proposal, an existing claim and its token on standard input.
+For a claim owner starting with a hyphen, use --owner=-name.
 `
 
 func taskImprove(mode string, args []string, in io.Reader, out, diag io.Writer) int {
 	opts := map[string]string{}
 	for i := 0; i < len(args); i++ {
 		key := args[i]
+		owner, inline := strings.CutPrefix(key, "--owner=")
+		if inline {
+			key = "--owner"
+		}
 		if _, ok := opts[key]; ok {
 			fmt.Fprintln(diag, "duplicate option", key)
 			return 2
+		}
+		if inline {
+			if owner == "" {
+				fmt.Fprintln(diag, "missing value for", key)
+				return 2
+			}
+			opts[key] = owner
+			continue
 		}
 		switch key {
 		case "-h", "--help":

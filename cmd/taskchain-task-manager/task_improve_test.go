@@ -68,9 +68,15 @@ func improvePlan(t *testing.T) taskflow.ImprovementPlan {
 }
 
 func TestImproveApprovedTransition(t *testing.T) {
+	for _, owner := range []string{"worker", "-worker"} {
+		t.Run(owner, func(t *testing.T) { approveAndRecover(t, owner) })
+	}
+}
+
+func approveAndRecover(t *testing.T, owner string) {
 	improveSetup(t)
 	token := strings.Repeat("a", 32)
-	if _, err := taskstore.ClaimResume("tasks", taskstore.ClaimRequest{ID: "TASK-1", Owner: "worker", Token: token}); err != nil {
+	if _, err := taskstore.ClaimResume("tasks", taskstore.ClaimRequest{ID: "TASK-1", Owner: owner, Token: token}); err != nil {
 		t.Fatal(err)
 	}
 	p := improvePlan(t)
@@ -89,7 +95,10 @@ func TestImproveApprovedTransition(t *testing.T) {
 		t.Fatalf("%+v %v", check, err)
 	}
 	review := p.Items[0].Review
-	args := []string{"--apply", "--tracker", "local", "--writer", taskflow.ProductWriter, "--id", "TASK-1", "--approve", review.Digest, "--owner", "worker", "--request-id", strings.Repeat("b", 32), "--token-stdin"}
+	args := []string{"--apply", "--tracker", "local", "--writer", taskflow.ProductWriter, "--id", "TASK-1", "--approve", review.Digest, "--owner", owner, "--request-id", strings.Repeat("b", 32), "--token-stdin"}
+	if strings.HasPrefix(owner, "-") {
+		args = append(args[:9:9], "--owner="+owner, "--request-id", strings.Repeat("b", 32), "--token-stdin")
+	}
 	call := func(mode string, args []string, want int) {
 		t.Helper()
 		before := improveSnapshot(t)
@@ -102,6 +111,9 @@ func TestImproveApprovedTransition(t *testing.T) {
 			t.Fatal("refusal changed state or emitted a result")
 		}
 	}
+	call("improve", append(args, "--owner=other"), 2)
+	call("improve", append(args, "--owner", "other"), 2)
+	call("improve", []string{"--owner="}, 2)
 	call("improve-guided", args, 2)
 	call("improve", append(args, "--apply"), 2)
 	call("improve", args[3:], 2)
@@ -117,7 +129,7 @@ func TestImproveApprovedTransition(t *testing.T) {
 		t.Fatalf("wrong result %s %v", applied, err)
 	}
 	call("improve", args, 1)
-	original := []string{"recover", "--dir", "tasks", "--id", "TASK-1", "--owner", "worker", "--request-id", strings.Repeat("b", 32), "--from", "doing", "--to", "review", "--json", "--token-stdin"}
+	original := []string{"recover", "--dir", "tasks", "--id", "TASK-1", "--owner", owner, "--request-id", strings.Repeat("b", 32), "--from", "doing", "--to", "review", "--json", "--token-stdin"}
 	beforeRecovery := improveSnapshot(t)
 	for _, tc := range []struct {
 		args  []string
