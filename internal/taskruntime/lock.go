@@ -21,6 +21,8 @@ const (
 )
 
 var errMutationLockExists = errors.New("task runtime mutation lock exists")
+var errMutationLockRelease = errors.New("mutation lock release failed")
+var errMutationLockAcquisition = errors.New("mutation lock acquisition failed")
 
 var (
 	errAuthorityLeaseExpired = errors.New("authority lease is no longer valid")
@@ -135,13 +137,17 @@ func (s stateStore) guardPath() string { return s.lockPath() + ".reclaim" }
 // owner is a dead process on this host. Two reclaimers serialize on a
 // short-lived guard and re-read the bytes before deleting, so the slower
 // one cannot remove the lock the faster one just took.
-func (s stateStore) lock() (func(), error) {
+func (s stateStore) lock() (func() error, error) {
+	return s.acquireMutationLock(true)
+}
+
+func (s stateStore) acquireMutationLock(reclaim bool) (func() error, error) {
 	if err := s.init(); err != nil {
 		return nil, err
 	}
 	path := s.lockPath()
 	f, err := s.fsOpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-	if err != nil && os.IsExist(err) {
+	if reclaim && os.IsExist(err) {
 		if reclaimErr := s.reclaimDeadLock(); reclaimErr != nil {
 			return nil, reclaimErr
 		}
@@ -156,14 +162,16 @@ func (s stateStore) lock() (func(), error) {
 	info, statErr := f.Stat()
 	if statErr != nil {
 		// Without a descriptor identity, the pathname cannot safely be removed.
-		_ = f.Close()
-		return nil, fmt.Errorf("stat mutation lock (lock retained): %w", statErr)
+		return nil, errors.Join(fmt.Errorf("stat mutation lock (lock retained): %w", statErr), f.Close())
 	}
-	release := func() { _ = s.releaseAcquiredLock(path, info) }
-	failed := func(writeErr error) (func(), error) {
-		_ = f.Close()
-		release()
-		return nil, writeErr
+	release := func() error {
+		if err := s.releaseAcquiredLock(path, info); err != nil {
+			return fmt.Errorf("%w: %w", errMutationLockRelease, err)
+		}
+		return nil
+	}
+	failed := func(writeErr error) (func() error, error) {
+		return nil, errors.Join(writeErr, f.Close(), release())
 	}
 	if _, err := fmt.Fprintf(f, "pid=%d host=%s created=%s\n", os.Getpid(), lockHost(), time.Now().UTC().Format(time.RFC3339)); err != nil {
 		return failed(fmt.Errorf("write mutation lock metadata: %w", err))
@@ -172,10 +180,11 @@ func (s stateStore) lock() (func(), error) {
 		return failed(fmt.Errorf("sync mutation lock: %w", err))
 	}
 	if err := f.Close(); err != nil {
-		release()
-		return nil, fmt.Errorf("close mutation lock: %w", err)
+		return nil, errors.Join(fmt.Errorf("close mutation lock: %w", err), release())
 	}
-	_ = s.fsSyncDir()
+	if err := s.fsSyncDir(); err != nil {
+		return nil, errors.Join(fmt.Errorf("sync mutation lock directory: %w", err), release())
+	}
 	return release, nil
 }
 
@@ -190,23 +199,26 @@ func (s stateStore) releaseAcquiredLock(path string, owned os.FileInfo) error {
 	}
 	if s.fixtureRoot == nil {
 		if err := retireOwnedMutationLock(path, owned, nil, s.fsRemove, s.fsSyncDir, nil); !errors.Is(err, errCanonicalUnavailable) {
-			return err
+			if err != nil {
+				return err
+			}
+			return s.fsSyncDir()
 		}
 	}
 	st, err := s.fsLstat(path)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
+		return fmt.Errorf("stat mutation lock for release: %w", err)
 	}
 	if st.Mode()&os.ModeSymlink != 0 || !st.Mode().IsRegular() || !os.SameFile(owned, st) {
-		return nil
+		return errors.New("refusing to remove replaced mutation lock")
 	}
-	return s.fsRemove(path)
+	if err := s.fsRemove(path); err != nil {
+		return fmt.Errorf("remove mutation lock: %w", err)
+	}
+	return s.fsSyncDir()
 }
 
-func (s stateStore) reclaimDeadLock() error {
+func (s stateStore) reclaimDeadLock() (resultErr error) {
 	path := s.lockPath()
 	seen, err := s.fsReadFile(path)
 	if err != nil {
@@ -223,8 +235,11 @@ func (s stateStore) reclaimDeadLock() error {
 	guard, err := s.fsOpenFile(guardPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	for wait := time.Duration(0); err != nil && os.IsExist(err) && wait < reclaimGuardWait; wait += reclaimGuardPoll {
 		time.Sleep(reclaimGuardPoll)
-		if _, statErr := s.fsStat(path); os.IsNotExist(statErr) {
-			return nil
+		if _, statErr := s.fsStat(path); statErr != nil {
+			if os.IsNotExist(statErr) {
+				return nil
+			}
+			return fmt.Errorf("stat mutation lock during reclaim: %w", statErr)
 		}
 		guard, err = s.fsOpenFile(guardPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	}
@@ -234,8 +249,14 @@ func (s stateStore) reclaimDeadLock() error {
 		}
 		return fmt.Errorf("create mutation lock reclaim guard: %w", err)
 	}
-	_ = guard.Close()
-	defer func() { _ = s.fsRemove(guardPath) }()
+	defer func() {
+		if err := s.fsRemove(guardPath); err != nil {
+			resultErr = errors.Join(resultErr, fmt.Errorf("%w: remove reclaim guard: %w", errMutationLockRelease, err))
+		}
+	}()
+	if err := guard.Close(); err != nil {
+		return fmt.Errorf("close mutation lock reclaim guard: %w", err)
+	}
 	current, err := s.fsReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -249,7 +270,9 @@ func (s stateStore) reclaimDeadLock() error {
 	if err := s.fsRemove(path); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("remove dead-owner mutation lock: %w", err)
 	}
-	_ = s.fsSyncDir()
+	if err := s.fsSyncDir(); err != nil {
+		return fmt.Errorf("sync reclaimed mutation lock directory: %w", err)
+	}
 	return nil
 }
 
@@ -325,13 +348,13 @@ func lockHost() string {
 }
 
 // lockWait retries contention only; storage/reclaim failures remain visible.
-func (s stateStore) lockWait(ctx context.Context, wait, poll time.Duration) (func(), error) {
+func (s stateStore) lockWait(ctx context.Context, wait, poll time.Duration) (func() error, error) {
 	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	return waitForLock(ctx, poll, s.lock)
 }
 
-func waitForLock(ctx context.Context, poll time.Duration, acquire func() (func(), error)) (func(), error) {
+func waitForLock(ctx context.Context, poll time.Duration, acquire func() (func() error, error)) (func() error, error) {
 	// A slow store call may consume the deadline without encountering a holder.
 	var contention error
 	for {
@@ -341,12 +364,14 @@ func waitForLock(ctx context.Context, poll time.Duration, acquire func() (func()
 		unlock, err := acquire()
 		if err == nil {
 			if canceled := ctx.Err(); canceled != nil {
-				unlock()
-				return nil, errors.Join(canceled, contention)
+				return nil, errors.Join(canceled, contention, unlock())
 			}
 			return unlock, nil
 		}
-		if !errors.Is(err, errMutationLockExists) {
+		if !onlyLockContention(err) {
+			if canceled := ctx.Err(); canceled != nil {
+				return nil, fmt.Errorf("%w: %w", errMutationLockAcquisition, errors.Join(err, canceled))
+			}
 			return nil, err
 		}
 		contention = errMutationLockExists
@@ -357,5 +382,50 @@ func waitForLock(ctx context.Context, poll time.Duration, acquire func() (func()
 			return nil, errors.Join(ctx.Err(), contention)
 		case <-timer.C:
 		}
+	}
+}
+
+// A reclaim guard cleanup failure can accompany contention. Retrying that
+// acquisition would discard the cleanup error and risk a second mutation.
+func onlyLockContention(err error) bool {
+	return errors.Is(err, errMutationLockExists) && !lockStorageFailed(err)
+}
+
+// A canceled wait can also have failed to release a newly acquired lock.
+// The normal contention advice is safe only when cleanup succeeded.
+func (s *Service) mutationLockRefusal(ctx context.Context, store stateStore, task string, err error) Response {
+	const next = "inspect the mutation lock with run-doctor"
+	if lockStorageFailed(err) {
+		return response(StatusBlocked, task, err.Error(), next)
+	}
+	return s.lockRefusal(ctx, store, task, err, next)
+}
+
+func lockStorageFailed(err error) bool {
+	return errors.Is(err, errMutationLockRelease) || errors.Is(err, errMutationLockAcquisition)
+}
+
+func joinLockRelease(resultErr *error, unlock func() error) {
+	if err := unlock(); err != nil {
+		*resultErr = errors.Join(*resultErr, err)
+	}
+}
+
+// Keep the recorded result, including terminal status and provider diagnostics.
+// A cleanup failure must never turn a completed operation into a retry request.
+func reportLockRelease(res *Response, code *int, err error) {
+	if err == nil {
+		return
+	}
+	if res.Reason != "" {
+		res.Reason += "; "
+	}
+	res.Reason += err.Error()
+	res.Warnings = append(res.Warnings, err.Error())
+	res.NextAction = "inspect the mutation lock and recorded outcome before taking further action"
+	res.AllowedActions = []string{"run-status"}
+	res.FinishReady = false
+	if code != nil && *code == 0 {
+		*code = 1
 	}
 }

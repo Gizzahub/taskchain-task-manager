@@ -9,7 +9,7 @@ import (
 // Abort closes one execution as ABORTED by appending a receipt. It does not
 // integrate the task and does not remove a worktree, branch, or remote ref.
 // A second abort of an already terminal execution is a no-op.
-func (s *Service) Abort(ctx context.Context, task, reason string) (Response, int) {
+func (s *Service) Abort(ctx context.Context, task, reason string) (res Response, code int) {
 	task = NormalizeIdentity(task)
 	if task == "" {
 		return response(StatusBlocked, task, "task is required", "ce task run-abort <task>"), 1
@@ -20,9 +20,9 @@ func (s *Service) Abort(ctx context.Context, task, reason string) (Response, int
 	}
 	unlock, err := store.lockWait(ctx, s.lockContentionWait(), contentionPoll)
 	if err != nil {
-		return s.lockRefusal(ctx, store, task, err, "inspect the mutation lock with run-doctor"), 1
+		return s.mutationLockRefusal(ctx, store, task, err), 1
 	}
-	defer unlock()
+	defer func() { reportLockRelease(&res, &code, unlock()) }()
 	executions, err := store.load()
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "inspect task runtime metadata"), 1

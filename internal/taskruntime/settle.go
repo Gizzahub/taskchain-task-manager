@@ -10,7 +10,7 @@ import (
 // Settle records a local Git proof that a missing worktree's surviving
 // branch tip is contained in its named source branch. It never fetches
 // and never mutates a ref. There is no owner check.
-func (s *Service) Settle(ctx context.Context, task string) (Response, int) {
+func (s *Service) Settle(ctx context.Context, task string) (res Response, code int) {
 	task = NormalizeIdentity(task)
 	if task == "" {
 		return response(StatusBlocked, task, "task is required", "ce task run-settle <task>"), 1
@@ -46,9 +46,9 @@ func (s *Service) Settle(ctx context.Context, task string) (Response, int) {
 	}
 	unlock, err := store.lockWait(ctx, s.lockContentionWait(), contentionPoll)
 	if err != nil {
-		return s.lockRefusal(ctx, store, task, err, "inspect the mutation lock with run-doctor"), 1
+		return s.mutationLockRefusal(ctx, store, task, err), 1
 	}
-	defer unlock()
+	defer func() { reportLockRelease(&res, &code, unlock()) }()
 	executions, err = store.load()
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "inspect task runtime metadata"), 1

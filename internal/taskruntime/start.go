@@ -44,7 +44,7 @@ func (s *Service) startPreflight(ctx context.Context, task string, mode doctorMo
 // Start creates one execution. An unfinished execution is never handed back
 // unless resume is set: actor, host, and kind cannot tell two sessions of
 // the same owner apart.
-func (s *Service) Start(ctx context.Context, task, kind string, resume bool, purposes ...string) Response {
+func (s *Service) Start(ctx context.Context, task, kind string, resume bool, purposes ...string) (res Response) {
 	task = NormalizeIdentity(task)
 	if len(purposes) > 1 {
 		return response(StatusBlocked, task, "task, a valid --type, and purpose delivery|experiment|review are required", "use feat|fix|refactor|docs|test|chore|perf")
@@ -70,19 +70,23 @@ func (s *Service) Start(ctx context.Context, task, kind string, resume bool, pur
 		return response(StatusBlocked, task, err.Error(), "run ce task run-doctor")
 	}
 	unlock, err := store.lock()
-	waited := errors.Is(err, errMutationLockExists)
+	waited := onlyLockContention(err)
+	if err == nil && ctx.Err() != nil {
+		err = errors.Join(ctx.Err(), unlock())
+	}
 	if waited {
 		unlock, err = store.lockWait(ctx, s.lockContentionWait(), contentionPoll)
 		// The wait can be canceled before its first acquisition attempt.
 		// Preserve contention already observed by Start in that case.
-		if !errors.Is(err, errMutationLockExists) && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		if !errors.Is(err, errMutationLockExists) && !lockStorageFailed(err) &&
+			(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
 			err = errors.Join(err, errMutationLockExists)
 		}
 	}
 	if err != nil {
-		return s.lockRefusal(ctx, store, task, err, "inspect the mutation lock with run-doctor")
+		return s.mutationLockRefusal(ctx, store, task, err)
 	}
-	defer unlock()
+	defer func() { reportLockRelease(&res, nil, unlock()) }()
 	if waited || ready.observedLock {
 		// A holder may have released the lock between diagnosis and acquisition.
 		if ready, refused = s.startPreflight(ctx, task, doctorUnderLock); refused != nil {
@@ -217,7 +221,7 @@ func (s *Service) Start(ctx context.Context, task, kind string, resume bool, pur
 		res.Execution, res.Receipt, res.Diagnostics = &execution, &startReceipt, startReceipt.Diagnostics
 		return res
 	}
-	res := response(StatusActive, task, "task execution started", "work in the task worktree; use run-status to evaluate finish readiness; run-finish runs from the primary checkout, after the repository lint passes and the branch is current with the source tip", "run-status")
+	res = response(StatusActive, task, "task execution started", "work in the task worktree; use run-status to evaluate finish readiness; run-finish runs from the primary checkout, after the repository lint passes and the branch is current with the source tip", "run-status")
 	res.Execution, res.Diagnostics = &execution, []CommandDiagnostic{diagnostic(result), diagnostic(inventory.Diagnostic)}
 	res.Warnings = identityWarnings
 	return res

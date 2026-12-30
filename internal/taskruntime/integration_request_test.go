@@ -42,7 +42,11 @@ func TestRequestContentionBeforeAndAfterProvider(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				t.Cleanup(unlock)
+				t.Cleanup(func() {
+					if err := unlock(); err != nil {
+						t.Error(err)
+					}
+				})
 				before = w.receipts()
 			}
 			wantState, wantCode, wantRuns := integrationqueue.Failed, 1, 0
@@ -66,6 +70,129 @@ func TestRequestContentionBeforeAndAfterProvider(t *testing.T) {
 				if err != nil || latest[w.execution.Task].Status != StatusFinishing {
 					t.Fatalf("lost FINISHING claim: %+v err=%v", latest, err)
 				}
+			}
+		})
+	}
+}
+
+func TestRequestClaimReleaseFailureKeepsOriginalRequestRecoverable(t *testing.T) {
+	for _, scenario := range []string{"revalidate", "replacement-lock"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx := context.Background()
+			w := newEndWorld(t)
+			svc := w.service()
+			svc.provider = requestTestProvider{w.provider}
+			r := requestForWorld(w)
+			b := newRequestBinding(r.Spec)
+			store := newStateStore(w.common)
+			path := store.lockPath()
+			queries := 0
+			// Even a replacement eligible for ordinary dead-owner reclaim must
+			// survive the refusal's one-shot reacquisition.
+			foreign := "pid=4242 host=" + lockHost() + "\n"
+			if scenario == "replacement-lock" {
+				original := pidRunning
+				t.Cleanup(func() { pidRunning = original })
+				pidRunning = func(pid int) bool { return pid != 4242 }
+			}
+			svc.runner = scriptRunner{fn: func(ctx context.Context, req CommandRequest) (CommandResult, error) {
+				if req.Command == "git" && sameArgs(req.Args, "merge-base", "--is-ancestor", sourceTrackingRef(w.execution.Source), "HEAD") {
+					if err := os.Rename(path, path+".own"); err != nil {
+						t.Fatal(err)
+					}
+					if scenario == "replacement-lock" {
+						if err := os.WriteFile(path, []byte(foreign), 0o644); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				if req.Command == providerGZGit {
+					queries++
+					t.Fatalf("unexpected native command: %v", req.Args)
+				}
+				return w.run(ctx, req)
+			}}
+			out := svc.Execute(ctx, r)
+			latest, err := store.latestReceipts()
+			got := latest[w.execution.Task]
+			if err != nil || !requestReceiptMatches(got, b) || !strings.Contains(out.Reason, "mutation lock release failed") ||
+				w.provider.runs != 0 || queries != 0 {
+				t.Fatalf("outcome=%+v receipt=%+v runs=%d queries=%d err=%v", out, got, w.provider.runs, queries, err)
+			}
+			if scenario == "replacement-lock" {
+				if out.State != integrationqueue.Running || out.ExitCode != 1 || got.Status != StatusFinishing ||
+					got.RevalidationRequired || mustText(t, path) != foreign || !strings.Contains(out.Reason, "reacquire") {
+					t.Fatalf("replacement changed or refusal published: %+v receipt=%+v", out, got)
+				}
+				return
+			}
+			if out.State != integrationqueue.RevalidationRequired || out.ExitCode != 4 || got.Status != StatusBlocked ||
+				!got.RevalidationRequired || got.FinishPID != 0 || got.FinishHost != "" || got.Reason != out.Reason || len(got.Diagnostics) == 0 {
+				t.Fatalf("missing pre-dispatch refusal: %+v receipt=%+v", out, got)
+			}
+			before := w.receipts()
+			r.State = out.State
+			resumed := svc.Reconcile(ctx, r)
+			if resumed != out || w.receipts() != before {
+				t.Fatalf("reconciliation changed refusal: %+v", resumed)
+			}
+			if res, code := svc.Abort(ctx, w.execution.Task, "before cancellation"); code == 0 || !strings.Contains(res.Reason, "request-bound") {
+				t.Fatalf("original request guard missing: %+v code=%d", res, code)
+			}
+			r.State = integrationqueue.Cancelled
+			if err := svc.CancelRequest(ctx, r); err != nil {
+				t.Fatal(err)
+			}
+			latest, err = store.latestReceipts()
+			cancelled := latest[w.execution.Task]
+			if err != nil || !cancelled.RequestCancelled || !requestReceiptMatches(cancelled, b) {
+				t.Fatalf("cancellation lost binding: %+v err=%v", cancelled, err)
+			}
+			res, code := svc.Abort(ctx, w.execution.Task, "after cancellation")
+			if code != 0 || res.Status != StatusAborted || w.provider.runs != 0 || queries != 0 {
+				t.Fatalf("guard remained or provider ran: %+v code=%d runs=%d queries=%d", res, code, w.provider.runs, queries)
+			}
+		})
+	}
+}
+
+func TestRequestClaimReleaseRefusesChangedGenerationOrClaim(t *testing.T) {
+	for _, change := range []string{"generation", "claim"} {
+		t.Run(change, func(t *testing.T) {
+			w := newEndWorld(t)
+			svc := w.service()
+			store := newStateStore(w.common)
+			b := newRequestBinding(requestForWorld(w).Spec)
+			claim := Receipt{Task: w.execution.Task, Operation: "finish", Status: StatusFinishing,
+				Owner: w.execution.Owner, Branch: w.branch, Worktree: w.worktree, CreatedAt: svc.now(),
+				TaskHead: oidTask, SourceHeadBefore: oidBase, FinishPID: os.Getpid(), FinishHost: lockHost()}
+			bindRequestReceipt(&claim, &b)
+			if err := store.appendReceipt(claim); err != nil {
+				t.Fatal(err)
+			}
+			if change == "generation" {
+				changed := w.execution
+				changed.StartedAt = changed.StartedAt.Add(time.Second)
+				if err := store.save([]Execution{changed}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				changed := claim
+				changed.Reason = "another writer changed the claim"
+				if err := store.appendReceipt(changed); err != nil {
+					t.Fatal(err)
+				}
+			}
+			executions, receipts := w.executions(), w.receipts()
+			res := response(StatusBlocked, w.execution.Task, "mutation lock release failed", "run-status")
+			res.Receipt = &claim
+			code := svc.recordUndispatchedRefusal(store, w.execution, claim, &res)
+			if code != 1 || res.Receipt.Status != StatusFinishing || !strings.Contains(res.Reason, "changed") ||
+				w.executions() != executions || w.receipts() != receipts || w.provider.runs != 0 {
+				t.Fatalf("changed state overwritten: code=%d response=%+v", code, res)
+			}
+			if _, err := os.Stat(store.lockPath()); !os.IsNotExist(err) {
+				t.Fatalf("reacquired lock remains: %v", err)
 			}
 		})
 	}
@@ -332,7 +459,7 @@ func TestRequestBindingRefusesDriftBeforeProvider(t *testing.T) {
 }
 
 func TestRequestReconcileNativeIdentityAndCleanupOnly(t *testing.T) {
-	for _, change := range []string{"", "generation", "owner", "target", "task", "source", "unpushed", "missing", "partial", "runtime-generation", "live", "unknown"} {
+	for _, change := range []string{"", "generation", "owner", "target", "task", "source", "unpushed", "missing", "partial", "runtime-generation", "live", "unknown", "release-before-query"} {
 		t.Run(change, func(t *testing.T) {
 			w := newEndWorld(t)
 			svc := w.service()
@@ -356,6 +483,14 @@ func TestRequestReconcileNativeIdentityAndCleanupOnly(t *testing.T) {
 			store := newStateStore(w.common)
 			if err := store.appendReceipt(prior); err != nil {
 				t.Fatal(err)
+			}
+			if change == "release-before-query" {
+				svc.now = func() time.Time {
+					if err := os.Rename(store.lockPath(), store.lockPath()+".own"); err != nil {
+						t.Fatal(err)
+					}
+					return time.Now()
+				}
 			}
 			native := nativeRequestReceipt{Schema: 2, ExecutionID: b.executionID, Generation: b.generation, Owner: w.execution.Owner, Common: w.common, Branch: w.branch, Worktree: w.worktree, TaskSHA: oidTask, Target: "refs/heads/master", TargetBefore: oidBase, SourcePushed: true, Phase: "pushed"}
 			switch change {
@@ -430,6 +565,13 @@ func TestRequestReconcileNativeIdentityAndCleanupOnly(t *testing.T) {
 			out := svc.Reconcile(context.Background(), r)
 			if runs != 0 {
 				t.Fatal("provider rerun")
+			}
+			if change == "release-before-query" {
+				latest, err := store.latestReceipts()
+				if err != nil || latest[w.execution.Task].Status != StatusFinishing || queries != 0 || cleanups != 0 ||
+					out.State != integrationqueue.Running || !strings.Contains(out.Reason, "mutation lock release failed") {
+					t.Fatalf("reconcile crossed failed release: %+v query=%d cleanup=%d receipt=%+v err=%v", out, queries, cleanups, latest, err)
+				}
 			}
 			if change == "" || change == "unpushed" {
 				if out.State != integrationqueue.Succeeded || out.ExitCode != 0 || queries != 2 || cleanups != 1 {

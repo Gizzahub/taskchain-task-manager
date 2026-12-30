@@ -13,7 +13,7 @@ import (
 // Discard removes the exact clean worktree recorded for an unintegrated task.
 // It writes an intent receipt before asking Worktrunk to mutate anything.
 // no-fetch cannot prove a remote branch is absent, so that policy is refused.
-func (s *Service) Discard(ctx context.Context, task, reason, takeOverFrom string) (Response, int) {
+func (s *Service) Discard(ctx context.Context, task, reason, takeOverFrom string) (res Response, code int) {
 	task, reason = NormalizeIdentity(task), strings.TrimSpace(reason)
 	if task == "" || reason == "" {
 		return response(StatusBlocked, task, "task and non-empty discard reason are required", "ce task run-discard <task> --reason R"), 1
@@ -24,9 +24,9 @@ func (s *Service) Discard(ctx context.Context, task, reason, takeOverFrom string
 	}
 	unlock, err := store.lockWait(ctx, s.lockContentionWait(), contentionPoll)
 	if err != nil {
-		return s.lockRefusal(ctx, store, task, err, "inspect the mutation lock with run-doctor"), 1
+		return s.mutationLockRefusal(ctx, store, task, err), 1
 	}
-	defer unlock()
+	defer func() { reportLockRelease(&res, &code, unlock()) }()
 	executions, err := store.load()
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "inspect task runtime metadata"), 1

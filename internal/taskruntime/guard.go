@@ -28,7 +28,7 @@ func (s *Service) CleanupBlocker(ctx context.Context, aliases []string) error {
 // ProtectCleanup holds the mutation lock for one cleanup group. It does not
 // rewrite execution history. The lock-active observation is not repeated
 // while this process holds the lock.
-func (s *Service) ProtectCleanup(ctx context.Context, aliases []string, apply func() error) error {
+func (s *Service) ProtectCleanup(ctx context.Context, aliases []string, apply func() error) (resultErr error) {
 	store, err := s.store(ctx)
 	if err != nil {
 		return err
@@ -37,7 +37,7 @@ func (s *Service) ProtectCleanup(ctx context.Context, aliases []string, apply fu
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer joinLockRelease(&resultErr, unlock)
 	if err := store.cleanupBlocker(aliases); err != nil {
 		return err
 	}
@@ -46,7 +46,7 @@ func (s *Service) ProtectCleanup(ctx context.Context, aliases []string, apply fu
 
 // ProtectLock holds the mutation lock around fn. Maintenance and reconcile
 // apply use it. The unlock removes only the lock this call created.
-func (s *Service) ProtectLock(ctx context.Context, fn func() error) error {
+func (s *Service) ProtectLock(ctx context.Context, fn func() error) (resultErr error) {
 	store, err := s.store(ctx)
 	if err != nil {
 		return err
@@ -55,7 +55,7 @@ func (s *Service) ProtectLock(ctx context.Context, fn func() error) error {
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer joinLockRelease(&resultErr, unlock)
 	return fn()
 }
 

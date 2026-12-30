@@ -9,7 +9,7 @@ import (
 // Close records an administrator's explicit closure without asserting that
 // Git work landed. It never removes a worktree or mutates a Git ref.
 // An empty administrator list denies the caller.
-func (s *Service) Close(ctx context.Context, task, reason string) (Response, int) {
+func (s *Service) Close(ctx context.Context, task, reason string) (res Response, code int) {
 	task, reason = NormalizeIdentity(task), strings.TrimSpace(reason)
 	if task == "" || reason == "" {
 		return response(StatusBlocked, task, "exact task and nonblank reason are required", "ce task run-close <task> --reason <reason>"), 1
@@ -42,9 +42,9 @@ func (s *Service) Close(ctx context.Context, task, reason string) (Response, int
 	}
 	unlock, err := store.lockWait(ctx, s.lockContentionWait(), contentionPoll)
 	if err != nil {
-		return s.lockRefusal(ctx, store, task, err, "inspect mutation lock"), 1
+		return s.mutationLockRefusal(ctx, store, task, err), 1
 	}
-	defer unlock()
+	defer func() { reportLockRelease(&res, &code, unlock()) }()
 	executions, err = store.load()
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "inspect task runtime metadata"), 1

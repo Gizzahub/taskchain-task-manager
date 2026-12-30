@@ -15,7 +15,7 @@ var ErrFixtureBinding = errors.New("synthetic execution identity, owner or gener
 // Both repository and common directory must be inside an explicitly selected
 // private synthetic sandbox. The callback must only persist fixture declarations.
 // Execution and receipt bytes are never rewritten and no provider is invoked.
-func (s *Service) WithFixtureExecution(ctx context.Context, sandbox, repositoryID, common string, captured Execution, persist func() error) error {
+func (s *Service) WithFixtureExecution(ctx context.Context, sandbox, repositoryID, common string, captured Execution, persist func() error) (resultErr error) {
 	r, err := OpenFixtureSandbox(sandbox)
 	if err != nil {
 		return err
@@ -57,9 +57,9 @@ func (s *Service) WithFixtureExecution(ctx context.Context, sandbox, repositoryI
 	defer store.fixtureRoot.Close()
 	unlock, err := store.lock()
 	if err != nil {
-		return ErrFixtureBinding
+		return errors.Join(ErrFixtureBinding, err)
 	}
-	defer unlock()
+	defer joinLockRelease(&resultErr, unlock)
 	if err := ctx.Err(); err != nil {
 		return err
 	}

@@ -174,7 +174,7 @@ func requestDispositionRefusal(e Execution, r Receipt) (Response, bool) {
 // CancelRequest releases only a proven pre-mutation refusal after queue CAS
 // has durably cancelled it. Repeating this finalization is safe if interrupted.
 // An uncertain running integration is never released by cancellation.
-func (s *Service) CancelRequest(ctx context.Context, r integrationqueue.Request) error {
+func (s *Service) CancelRequest(ctx context.Context, r integrationqueue.Request) (resultErr error) {
 	if r.State != integrationqueue.Cancelled {
 		return fmt.Errorf("request is not cancelled")
 	}
@@ -186,7 +186,7 @@ func (s *Service) CancelRequest(ctx context.Context, r integrationqueue.Request)
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer joinLockRelease(&resultErr, unlock)
 	latest, err := store.latestReceipts()
 	if err != nil {
 		return err
@@ -219,6 +219,45 @@ func (s *Service) CancelRequest(ctx context.Context, r integrationqueue.Request)
 	return store.appendReceipt(prior)
 }
 
+// Only the worker that stopped before dispatch can prove that Run never began.
+// Reacquire without reclaiming a replacement and compare the entire claim before
+// publishing a refusal that permits cancellation. Leave the original claim in
+// the response on failure so Execute keeps the request running.
+func (s *Service) recordUndispatchedRefusal(store stateStore, execution Execution, claim Receipt, res *Response) int {
+	unlock, err := store.acquireMutationLock(false)
+	if err != nil {
+		res.Reason += "; reacquire mutation lock for refusal: " + err.Error()
+		return 1
+	}
+	defer func() { reportLockRelease(res, nil, unlock()) }()
+	current, err := store.load()
+	if err != nil {
+		res.Reason += "; read executions for refusal: " + err.Error()
+		return 1
+	}
+	receipts, err := store.latestReceipts()
+	if err != nil {
+		res.Reason += "; read receipts for refusal: " + err.Error()
+		return 1
+	}
+	if !containsExecutionGeneration(current, execution) || !sameFinishClaim(receipts[execution.Task], claim) {
+		res.Reason += "; FINISHING claim or execution generation changed"
+		return 1
+	}
+	refused := claim
+	refused.Status, refused.RevalidationRequired = StatusBlocked, true
+	refused.FinishPID, refused.FinishHost = 0, ""
+	refused.CreatedAt, refused.Reason = s.now().UTC(), res.Reason
+	refused.Diagnostics = res.Diagnostics
+	if err := store.appendReceipt(refused); err != nil {
+		res.Reason += "; persist request refusal failed: " + err.Error()
+		return 1
+	}
+	res.Receipt = &refused
+	res.NextAction = "revalidate or cancel the original integration request"
+	return 4
+}
+
 // Execute invokes Finish once. Any uncertain provider result stays running so
 // the resource cannot be reused until durable reconciliation establishes facts.
 func (s *Service) Execute(ctx context.Context, r integrationqueue.Request) integrationqueue.Outcome {
@@ -227,10 +266,14 @@ func (s *Service) Execute(ctx context.Context, r integrationqueue.Request) integ
 	if code == 4 {
 		return integrationqueue.Outcome{State: integrationqueue.RevalidationRequired, Reason: res.Reason, ExitCode: 4}
 	}
-	if res.Receipt != nil && requestReceiptMatches(*res.Receipt, b) && code == 0 {
+	boundReceipt := res.Receipt != nil && requestReceiptMatches(*res.Receipt, b)
+	if boundReceipt && code == 0 {
 		return s.reconcileRequest(ctx, r, false)
 	}
-	if !res.providerAttempted {
+	// A release failure can leave a durable FINISHING claim before Run starts.
+	// Keep the queue claim so the original request can reconcile it.
+	claimRecorded := boundReceipt && res.Receipt.Status == StatusFinishing
+	if !res.providerAttempted && !claimRecorded {
 		return integrationqueue.Outcome{State: integrationqueue.Failed, Reason: res.Reason, ExitCode: codeOrUnknown(code)}
 	}
 	// A durable FINISHING claim may precede a lost invocation result. Never
@@ -283,7 +326,9 @@ func (s *Service) reconcileRequest(ctx context.Context, r integrationqueue.Reque
 	locked := true
 	defer func() {
 		if locked {
-			unlock()
+			if releaseErr := unlock(); releaseErr != nil {
+				out.Reason += "; " + releaseErr.Error()
+			}
 		}
 	}()
 	current, err := store.load()
@@ -321,8 +366,11 @@ func (s *Service) reconcileRequest(ctx context.Context, r integrationqueue.Reque
 	if err = store.appendReceipt(claim); err != nil {
 		return unknown(err.Error(), 2)
 	}
-	unlock()
+	releaseErr := unlock()
 	locked = false
+	if releaseErr != nil {
+		return unknown("FINISHING claim recorded; native queries and cleanup were not started: "+releaseErr.Error(), 2)
+	}
 	diagnostics := append([]CommandDiagnostic(nil), prior.Diagnostics...)
 	// Preserve real query/cleanup diagnostics even on partial or unknown exits.
 	// A failed post-provider write must never trigger another integration.

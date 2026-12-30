@@ -9,6 +9,78 @@ import (
 	"time"
 )
 
+func TestFinishClaimReleaseFailureStopsProvider(t *testing.T) {
+	w := newEndWorld(t)
+	svc := w.service()
+	store := newStateStore(w.common)
+	path := store.lockPath()
+	svc.runner = scriptRunner{fn: func(ctx context.Context, req CommandRequest) (CommandResult, error) {
+		if req.Command == "git" && sameArgs(req.Args, "merge-base", "--is-ancestor", sourceTrackingRef(w.execution.Source), "HEAD") {
+			if err := os.Rename(path, path+".own"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return w.run(ctx, req)
+	}}
+	res, code := svc.Finish(context.Background(), w.execution.Task)
+	if code != 1 || res.providerAttempted || w.provider.runs != 0 || res.Execution == nil ||
+		res.Receipt == nil || res.Receipt.Status != StatusFinishing || res.Receipt.RevalidationRequired || len(res.Diagnostics) == 0 ||
+		!strings.Contains(res.Reason, "provider was not started") || !strings.Contains(res.Reason, "mutation lock release failed") {
+		t.Fatalf("code=%d runs=%d response=%+v", code, w.provider.runs, res)
+	}
+	latest, err := store.latestReceipts()
+	if err != nil || latest[w.execution.Task].Status != StatusFinishing {
+		t.Fatalf("claim lost: %+v %v", latest, err)
+	}
+}
+
+func TestFinishOutcomeReleaseFailurePreservesResult(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, reason string
+		exit, code           int
+	}{
+		{"completed", StatusDone, "integration and recovery completed", 0, 1},
+		{"partial", StatusBlocked, partialCleanupReason, 3, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newEndWorld(t)
+			svc := w.service()
+			store := newStateStore(w.common)
+			path := store.lockPath()
+			w.provider.runCode, w.provider.runStdout = tc.exit, "provider evidence"
+			w.provider.onRun = func() {
+				if err := os.Remove(w.worktree); err != nil {
+					t.Fatal(err)
+				}
+			}
+			svc.runner = scriptRunner{fn: func(ctx context.Context, req CommandRequest) (CommandResult, error) {
+				if w.provider.runs == 1 && req.Command == "git" && sameArgs(req.Args, "show-ref", "--verify", "--quiet", "refs/heads/"+w.branch) {
+					if err := os.Rename(path, path+".own"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return w.run(ctx, req)
+			}}
+			res, code := svc.Finish(context.Background(), w.execution.Task)
+			if code != tc.code || res.Status != tc.status || res.Receipt == nil || res.Receipt.Status != tc.status ||
+				!res.providerAttempted || w.provider.runs != 1 || !strings.Contains(res.Reason, tc.reason) ||
+				!strings.Contains(res.Reason, "mutation lock release failed") || strings.Contains(res.NextAction, "retry") {
+				t.Fatalf("code=%d runs=%d response=%+v", code, w.provider.runs, res)
+			}
+			found := false
+			for _, d := range res.Diagnostics {
+				if d.Stdout == "provider evidence" && d.ExitCode == tc.exit {
+					found = true
+				}
+			}
+			latest, err := store.latestReceipts()
+			if err != nil || latest[w.execution.Task].Status != tc.status || !found {
+				t.Fatalf("provider evidence lost: %+v %v", latest, err)
+			}
+		})
+	}
+}
+
 func TestFinishClaimCASPreservesForeignChanges(t *testing.T) {
 	for _, change := range []string{"claim-field", "generation", "purpose", "terminal"} {
 		for _, outcome := range []struct {
@@ -88,7 +160,7 @@ func TestFinishClaimRelockTimeoutAndCancellationLeaveClaim(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			store := newStateStore(w.common)
-			var unlock func()
+			var unlock func() error
 			var before string
 			t.Cleanup(func() {
 				if unlock != nil {

@@ -11,7 +11,7 @@ import (
 // the integration provider and never removes a worktree or a ref. It verifies
 // that the recorded task commit is in the pushed source branch, then appends
 // a DONE receipt naming whatever cleanup left behind.
-func (s *Service) Recover(ctx context.Context, task string, claimDead ...bool) (Response, int) {
+func (s *Service) Recover(ctx context.Context, task string, claimDead ...bool) (res Response, code int) {
 	task = NormalizeIdentity(task)
 	if task == "" {
 		return response(StatusBlocked, task, "task is required", "ce task run-recover <task>"), 1
@@ -22,9 +22,9 @@ func (s *Service) Recover(ctx context.Context, task string, claimDead ...bool) (
 	}
 	unlock, err := store.lockWait(ctx, s.lockContentionWait(), contentionPoll)
 	if err != nil {
-		return s.lockRefusal(ctx, store, task, err, "inspect the mutation lock with run-doctor"), 1
+		return s.mutationLockRefusal(ctx, store, task, err), 1
 	}
-	defer unlock()
+	defer func() { reportLockRelease(&res, &code, unlock()) }()
 	executions, err := store.load()
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "inspect task runtime metadata"), 1

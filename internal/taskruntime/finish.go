@@ -29,11 +29,11 @@ func (s *Service) finish(ctx context.Context, task string, binding *requestBindi
 	}
 	unlock, err := store.lockWait(finishCtx, s.lockContentionWait(), contentionPoll)
 	if err != nil {
-		return s.lockRefusal(finishCtx, store, task, err, "inspect the mutation lock with run-doctor"), 1
+		return s.mutationLockRefusal(finishCtx, store, task, err), 1
 	}
 	defer func() {
 		if unlock != nil {
-			unlock()
+			reportLockRelease(&res, &code, unlock())
 		}
 	}()
 	if NormalizeIdentity(task) == "" {
@@ -220,8 +220,18 @@ func (s *Service) finish(ctx context.Context, task string, binding *requestBindi
 	if err := store.appendReceipt(claim); err != nil {
 		return response(StatusBlocked, task, "persist FINISHING claim failed: "+err.Error(), "repair task runtime storage and retry"), 1
 	}
-	unlock()
+	releaseErr := unlock()
 	unlock = nil
+	if releaseErr != nil {
+		r := response(StatusBlocked, task, "FINISHING claim recorded; integration provider was not started", "run-status", "run-status")
+		r.Execution, r.Receipt, r.Diagnostics = &execution, &claim, diagnostics
+		reportLockRelease(&r, nil, releaseErr)
+		if binding != nil {
+			code := s.recordUndispatchedRefusal(store, execution, claim, &r)
+			return r, code
+		}
+		return r, 1
+	}
 	// All post-provider mutations must prove that this exact generation and
 	// claim are still current.  A competing terminal action therefore cannot be
 	// overwritten by a late provider result.

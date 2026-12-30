@@ -159,10 +159,13 @@ func TestSlowLockAcquisitionDoesNotReportContention(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), defaultContentionWait)
 		defer cancel()
 		released := false
-		unlock, err := waitForLock(ctx, contentionPoll, func() (func(), error) {
+		unlock, err := waitForLock(ctx, contentionPoll, func() (func() error, error) {
 			// Model a successful store call that returns after the wait budget.
 			<-ctx.Done()
-			return func() { released = true }, nil
+			return func() error {
+				released = true
+				return nil
+			}, nil
 		})
 		if unlock != nil || !released || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errMutationLockExists) {
 			t.Fatalf("unlock returned=%v released=%v err=%v", unlock != nil, released, err)
@@ -172,6 +175,64 @@ func TestSlowLockAcquisitionDoesNotReportContention(t *testing.T) {
 			t.Fatalf("slow acquisition reported contention: %+v", res)
 		}
 	})
+}
+
+func TestContentionCancellationPreservesReleaseFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		attempts, releases := 0, 0
+		unlock, err := waitForLock(ctx, contentionPoll, func() (func() error, error) {
+			attempts++
+			if attempts == 1 {
+				return nil, errMutationLockExists
+			}
+			cancel()
+			return func() error {
+				releases++
+				return fmt.Errorf("%w: %w", errMutationLockRelease, os.ErrPermission)
+			}, nil
+		})
+		if unlock != nil || attempts != 2 || releases != 1 || !errors.Is(err, context.Canceled) ||
+			!errors.Is(err, errMutationLockExists) || !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("attempts=%d releases=%d err=%v", attempts, releases, err)
+		}
+		res := (&Service{}).mutationLockRefusal(ctx, stateStore{}, "sample-task", err)
+		if !strings.Contains(res.Reason, "canceled") || !strings.Contains(res.Reason, "release failed") ||
+			strings.Contains(res.NextAction, "again") {
+			t.Fatalf("unsafe cancellation response: %+v", res)
+		}
+	})
+}
+
+func TestContentionCancellationPreservesAcquisitionFailure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	unlock, err := waitForLock(ctx, contentionPoll, func() (func() error, error) {
+		cancel()
+		return nil, os.ErrPermission
+	})
+	if unlock != nil || !errors.Is(err, context.Canceled) || !errors.Is(err, os.ErrPermission) {
+		t.Fatalf("acquisition error = %v", err)
+	}
+	res := (&Service{}).mutationLockRefusal(ctx, stateStore{}, "sample-task", err)
+	if !strings.Contains(res.Reason, os.ErrPermission.Error()) || strings.Contains(res.NextAction, "again") {
+		t.Fatalf("unsafe acquisition response: %+v", res)
+	}
+}
+
+func TestContentionDoesNotRetryFailedCleanup(t *testing.T) {
+	attempts := 0
+	unlock, err := waitForLock(context.Background(), contentionPoll, func() (func() error, error) {
+		attempts++
+		if attempts > 1 {
+			t.Fatal("failed cleanup retried")
+		}
+		return nil, errors.Join(errMutationLockExists, errMutationLockRelease)
+	})
+	if unlock != nil || !errors.Is(err, errMutationLockExists) || !errors.Is(err, errMutationLockRelease) {
+		t.Fatalf("cleanup failure lost: %v", err)
+	}
 }
 
 func TestStartInventoryDuringContention(t *testing.T) {
