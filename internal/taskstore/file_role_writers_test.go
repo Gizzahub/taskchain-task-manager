@@ -466,3 +466,42 @@ func TestFileRoleLedgerWriters(t *testing.T) {
 		}
 	}
 }
+
+func TestFileRoleEvidenceAdmissionAndReplay(t *testing.T) {
+	t.Parallel()
+	for _, version := range []int{4, 5} {
+		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+			dir := evidenceBoard(t)
+			bindWriterRoleFixture(t, dir, writerRolePolicy(t, version))
+			link := func(event, ref string) (EvidenceLinkResult, error) {
+				raw := evidenceReceipt(event, "TASK-1")
+				return LinkEvidence(dir, "TASK-1", raw, evidenceDigest(raw), ref)
+			}
+			for _, event := range []string{"event-1", "event-2"} {
+				discoveryFile(t, dir, "unexpected.bin", "unassigned\r\n")
+				before := boardBytes(t, dir)
+				if event == "event-2" {
+					if got, err := link("event-1", "original"); err != nil || got.Registered || got.EventID != "event-1" {
+						t.Fatalf("immutable replay: %+v, %v", got, err)
+					}
+					if _, err := link("event-1", "changed"); err == nil || !strings.Contains(err.Error(), "different immutable link") {
+						t.Fatalf("conflicting replay: %v", err)
+					}
+				}
+				if _, err := link(event, "original"); err == nil || !strings.Contains(err.Error(), "file-role admission") ||
+					!strings.Contains(err.Error(), "unexpected.bin") {
+					t.Fatalf("new evidence %s must recheck the board: %v", event, err)
+				}
+				if !reflect.DeepEqual(before, boardBytes(t, dir)) {
+					t.Fatal("replay or refused evidence changed files or directories")
+				}
+				if err := os.Remove(filepath.Join(dir, "unexpected.bin")); err != nil {
+					t.Fatal(err)
+				}
+				if got, err := link(event, "original"); err != nil || !got.Registered || got.EventID != event {
+					t.Fatalf("clean retry %s: %+v, %v", event, got, err)
+				}
+			}
+		})
+	}
+}

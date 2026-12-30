@@ -77,6 +77,10 @@ func ValidateNamed(ctx context.Context, w io.Writer, root, tasksDir string, file
 	if policyErr != nil {
 		return 0, 0, &BoardUnavailable{Err: policyErr}
 	}
+	return validateNamedWithPolicy(ctx, w, root, tasksDir, files, tree, policy)
+}
+
+func validateNamedWithPolicy(ctx context.Context, w io.Writer, root, tasksDir string, files []string, tree CriterionTree, policy boardpolicy.Policy) (invalid, firstErrors int, err error) {
 	structure, structureErr := fileRoleStructureResults(root, tasksDir, policy)
 	if structureErr != nil {
 		return 0, 0, &BoardUnavailable{Err: structureErr}
@@ -88,12 +92,23 @@ func ValidateNamed(ctx context.Context, w io.Writer, root, tasksDir string, file
 	var citations Citations
 	total := Admission{Tree: tree.Description}
 	rels := make([]string, 0, len(files))
-	for i, file := range files {
-		card, readErr := readNamedCard(root, tasksDir, file)
-		if readErr != nil {
-			return 0, 0, readErr
+	cardCount := 0
+	for _, file := range files {
+		full, rel, inBoard := namedValidationPath(root, tasksDir, file)
+		if inBoard {
+			rels = append(rels, rel)
 		}
-		rels = append(rels, card.TasksRel)
+		// A named non-card still receives its structural warnings, but its
+		// contents never supply card fields or verification criteria.
+		if inBoard && policy.HasFileRole(rel) {
+			continue
+		}
+		raw, readErr := os.ReadFile(full)
+		if readErr != nil {
+			return 0, 0, fmt.Errorf("read task file %s: %w", file, readErr)
+		}
+		card := ParseCard(rel, raw)
+		cardCount++
 		var result ValidationResult
 		if isDecisionDoc(card.TasksRel) && !isNonCardFile(filepath.Base(card.TasksRel)) {
 			result = validateDecisionDocument(ctx, root, tasksDir, card)
@@ -104,7 +119,7 @@ func ValidateNamed(ctx context.Context, w io.Writer, root, tasksDir string, file
 		applyAdmission(&result, admission)
 		writeNamedResult(w, result, admission)
 		fmt.Fprintln(w)
-		if i == 0 {
+		if cardCount == 1 {
 			firstErrors = len(result.Errors)
 		}
 		if !result.Valid() {
@@ -115,7 +130,7 @@ func ValidateNamed(ctx context.Context, w io.Writer, root, tasksDir string, file
 	writeStructureWarnings(w, filterNamedStructure(structure, tasksDir, rels))
 	if len(files) > 1 {
 		fmt.Fprintln(w, "---")
-		fmt.Fprintf(w, "Summary: %d valid, %d invalid (total: %d)\n", len(files)-invalid, invalid, len(files))
+		fmt.Fprintf(w, "Summary: %d valid, %d invalid (total: %d)\n", cardCount-invalid, invalid, cardCount)
 		fmt.Fprintln(w, total.Format())
 		if total.Tree != "" {
 			fmt.Fprintf(w, "  Criterion tree: %s\n", total.Tree)
@@ -124,21 +139,17 @@ func ValidateNamed(ctx context.Context, w io.Writer, root, tasksDir string, file
 	return invalid, firstErrors, nil
 }
 
-func readNamedCard(root, tasksDir, file string) (*Card, error) {
-	full := file
+func namedValidationPath(root, tasksDir, file string) (full, tasksRel string, inBoard bool) {
+	full = file
 	if !filepath.IsAbs(full) {
 		full = filepath.Join(root, file)
 	}
-	raw, err := os.ReadFile(full)
-	if err != nil {
-		return nil, fmt.Errorf("read task file %s: %w", file, err)
+	rel, err := filepath.Rel(filepath.Join(root, tasksDir), full)
+	if err != nil || rel == "" || strings.HasPrefix(rel, "..") {
+		// A file outside the board cannot inherit a role by basename.
+		return full, filepath.ToSlash(filepath.Clean(file)), false
 	}
-	rel, relErr := filepath.Rel(filepath.Join(root, tasksDir), full)
-	tasksRel := filepath.ToSlash(filepath.Clean(file))
-	if relErr == nil && rel != "" && !strings.HasPrefix(rel, "..") {
-		tasksRel = filepath.ToSlash(rel)
-	}
-	return ParseCard(tasksRel, raw), nil
+	return full, filepath.ToSlash(rel), true
 }
 
 // applyAdmission installs the admission probe's errors and warnings. A

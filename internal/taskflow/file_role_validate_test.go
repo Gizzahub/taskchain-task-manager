@@ -2,6 +2,8 @@ package taskflow
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -163,5 +165,49 @@ func TestValidateNamedRejectsSelectedOrphanPolicy(t *testing.T) {
 	_, _, err := ValidateNamed(t.Context(), &out, root, "selected", []string{"selected/todo/001-card.md"}, CriterionTree{ProbeDir: root})
 	if _, ok := err.(*BoardUnavailable); !ok || out.Len() != 0 {
 		t.Fatalf("expected unavailable board before card output, got %v, %q", err, out.String())
+	}
+}
+
+func TestNamedValidationSkipsExactDeclaredRoles(t *testing.T) {
+	const guide = "---\nid: [malformed\n---\n"
+	for name, policy := range map[string]boardpolicy.Policy{"v4": rolePolicy(t), "v5": rolePolicyV5(t, guide)} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("TASKS_DIR", "other")
+			writeRoleFixture(t, root, "selected/AGENTS.md", guide)
+			writeRoleFixture(t, root, "AGENTS.md", guide)
+			writeRoleFixture(t, root, "selected/todo/001-work.md", guide)
+			var out strings.Builder
+			validate := func(files ...string) (int, int) {
+				t.Helper()
+				out.Reset()
+				invalid, first, err := validateNamedWithPolicy(t.Context(), &out, root, "selected", files, CriterionTree{ProbeDir: root}, policy)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return invalid, first
+			}
+			if invalid, first := validate("selected/AGENTS.md"); invalid != 0 || first != 0 || strings.Contains(out.String(), "Invalid YAML") {
+				t.Fatalf("guidance treated as a card: %d, %d, %s", invalid, first, out.String())
+			}
+			invalid, first := validate(filepath.Join(root, "selected", "AGENTS.md"), "selected/todo/001-work.md")
+			if invalid != 1 || first != 1 || !strings.Contains(out.String(), "Summary: 0 valid, 1 invalid (total: 1)") {
+				t.Fatalf("wrong card count: %d, %d, %s", invalid, first, out.String())
+			}
+			if invalid, _ := validate("AGENTS.md"); invalid != 1 {
+				t.Fatalf("file outside the board inherited a role: %s", out.String())
+			}
+			if err := os.Remove(filepath.Join(root, "selected", "AGENTS.md")); err != nil {
+				t.Fatal(err)
+			}
+			writeRoleFixture(t, root, "selected/unrelated.bin", "unrelated")
+			if invalid, _ := validate("AGENTS.md"); invalid != 1 || strings.Contains(out.String(), "declared file role is missing") {
+				t.Fatalf("outside file inherited a board warning: %s", out.String())
+			}
+			if invalid, _ := validate("selected/AGENTS.md"); invalid != 0 ||
+				!strings.Contains(out.String(), "declared file role is missing") || strings.Contains(out.String(), "unrelated.bin") {
+				t.Fatalf("wrong structural warnings: %s", out.String())
+			}
+		})
 	}
 }
