@@ -40,6 +40,7 @@ type BatchCheckReport struct {
 }
 
 type batchChecker struct {
+	boardDir            string
 	report              *BatchCheckReport
 	byID                map[string][]*Card
 	byName              map[string][]*Card
@@ -89,7 +90,7 @@ func CheckBatchProposal(root string, proposal *BatchProposal) (*BatchCheckReport
 	if err != nil {
 		return nil, fmt.Errorf("read board: %w", err)
 	}
-	checker := indexBatchCards(cards)
+	checker := indexBatchCards(filepath.ToSlash(dir), cards)
 	if checker.readErr != nil {
 		return nil, checker.readErr
 	}
@@ -115,11 +116,17 @@ func batchID(id string) string {
 // Planning checks the snapshot it already read. An unreadable scheduled card
 // must still block that plan even though there is no separate error result.
 func checkBatchCards(cards []*Card, proposal *BatchProposal) *BatchCheckReport {
-	return indexBatchCards(cards).check(proposal)
+	return indexBatchCards(tasksDirName(), cards).check(proposal)
 }
 
-func indexBatchCards(cards []*Card) *batchChecker {
+// Use the same board spelling for every diagnostic in this snapshot.
+func (c *batchChecker) cardPath(card *Card) string {
+	return pathJoin(c.boardDir, card.TasksRel)
+}
+
+func indexBatchCards(dir string, cards []*Card) *batchChecker {
 	c := &batchChecker{
+		boardDir:            dir,
 		report:              &BatchCheckReport{Violations: []BatchViolation{}, ReviewUnits: []BatchReviewUnit{}},
 		byID:                map[string][]*Card{},
 		byName:              map[string][]*Card{},
@@ -128,12 +135,12 @@ func indexBatchCards(cards []*Card) *batchChecker {
 	for _, card := range cards {
 		fields, _, _, err := parseCanonicalDocument(string(card.Raw))
 		if err != nil && c.readErr == nil {
-			c.readErr = fmt.Errorf("read frontmatter %s: %w", card.RepoRel(), err)
+			c.readErr = fmt.Errorf("read frontmatter %s: %w", c.cardPath(card), err)
 		}
 		if err != nil || !validWorkDependencies(fields) {
 			c.invalidDependencies[card] = true
 		}
-		name := filepath.Base(card.RepoRel())
+		name := filepath.Base(card.TasksRel)
 		c.byName[name] = append(c.byName[name], card)
 		if card.ID != "" {
 			key := batchID(card.ID)
@@ -167,7 +174,7 @@ func (c *batchChecker) resolve(id string) *Card {
 	default:
 		paths := make([]string, len(found))
 		for i, card := range found {
-			paths[i] = card.RepoRel()
+			paths[i] = c.cardPath(card)
 		}
 		c.fail("card-ambiguous", id, "several cards have this id: %s", strings.Join(paths, ", "))
 		return nil
@@ -267,9 +274,9 @@ func (c *batchChecker) checkUnits(p *BatchProposal) {
 			if card := c.card(id); card != nil {
 				switch {
 				case cardClosed(card):
-					c.fail("card-closed", id, "already closed; it cannot be scheduled (%s)", card.RepoRel())
+					c.fail("card-closed", id, "already closed; it cannot be scheduled (%s)", c.cardPath(card))
 				case card.Status == StatusBlocked || card.isBlockedIssue():
-					c.fail("card-blocked", id, "the board blocks this card (%s)", card.RepoRel())
+					c.fail("card-blocked", id, "the board blocks this card (%s)", c.cardPath(card))
 				}
 			}
 		}
@@ -411,7 +418,7 @@ func (c *batchChecker) checkOrder(p *BatchProposal) {
 			continue
 		}
 		if c.invalidDependencies[card] {
-			c.fail("dependency-invalid", id, "malformed depends-on or dependencies in %s", card.RepoRel())
+			c.fail("dependency-invalid", id, "malformed depends-on or dependencies in %s", c.cardPath(card))
 		}
 		for _, dep := range card.DependsOn {
 			matches := c.prerequisites(dep)

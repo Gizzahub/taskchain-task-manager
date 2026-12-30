@@ -54,6 +54,50 @@ func TestTaskBatchCheckExitCodes(t *testing.T) {
 		}
 	})
 
+	t.Run("equivalent board diagnostics", func(t *testing.T) {
+		type result struct {
+			code           int
+			stdout, stderr string
+		}
+		run := func(dir string, args []string) result {
+			t.Setenv("TASKS_DIR", dir)
+			var out, errOut bytes.Buffer
+			code := runTask(args, &out, &errOut)
+			return result{code, out.String(), errOut.String()}
+		}
+		for _, tc := range []struct {
+			dependency string
+			code       int
+			message    string
+		}{
+			{"{broken: true}", 1, "dependency-invalid"},
+			{"[", 2, "read frontmatter"},
+		} {
+			write("diagnostics/todo/001-a.md", "---\nid: TASK-1\ndepends-on: "+tc.dependency+"\n---\n")
+			compare := func(dir, alias string) {
+				t.Helper()
+				for _, args := range [][]string{{"batch-check", good}, {"batch-check", good, "--json"}} {
+					want := run(dir, args)
+					diagnostic := want.stdout
+					if tc.code == 2 {
+						diagnostic = want.stderr
+					}
+					if want.code != tc.code || !strings.Contains(diagnostic, tc.message) ||
+						!strings.Contains(diagnostic, dir+"/todo/001-a.md") {
+						t.Fatalf("%s %v: unexpected diagnostic %+v", dir, args, want)
+					}
+					if got := run(alias, args); got != want {
+						t.Fatalf("%s %v: got %+v, want %+v", alias, args, got, want)
+					}
+				}
+			}
+			t.Chdir(root)
+			compare("diagnostics", "./diagnostics/")
+			t.Chdir(filepath.Join(root, "diagnostics"))
+			compare(".", "./")
+		}
+	})
+
 	for _, tc := range []struct {
 		name           string
 		args           []string
