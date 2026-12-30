@@ -121,14 +121,17 @@ boundary and stop conditions. Explain grouping and identify the first ready
 unit. If none is ready, list the unresolved conditions without declaring the
 goal complete. Keep technical recommendations separate from user decisions.
 
-When the board is a TaskChain board and the installed CLI lists `batch-check`,
-also write the grouping as a
+For a TaskChain board, return the grouping as a
 [batch proposal](https://github.com/Gizzahub/taskchain-task-manager/blob/develop/docs/batch-check.md)
-in temporary storage and run `taskchain-task-manager task batch-check FILE --json`
-from the board root. Fix every reported violation or move the affected cards to
-`unresolved`. Exit 0 proves the structure only. Pass each `reviewUnits` item to
-a reviewer who did not write the proposal. If the command is missing, say that
-the structure was not checked.
+in the response. The planner does not create a file. A caller authorized to
+write a temporary file and run the installed checker can save the proposal
+outside the board and run `taskchain-task-manager task batch-check FILE --json`
+from the board root. If permission, the command or a result for this proposal
+is missing, report the structure as unchecked. Never infer a pass.
+
+Use the caller's result to fix reported violations or move affected cards to
+`unresolved`. A revised proposal needs a fresh check. Exit 0 proves structure
+only. Pass each `reviewUnits` item to a reviewer who did not write the proposal.
 
 Before any later execution, the caller must recheck source, board, ownership,
 budget and authorization. The [lifecycle skill](../task-manager-lifecycle/SKILL.md)
@@ -174,7 +177,8 @@ export error). All changes share one repository and boundary unless stated.
   P3 to `reopen`. P1 and Q1 stay satisfied with their evidence. All five
   criteria are placed once.
 - **Split.** Q belongs to another repository. Assign P2 and Q2 to two new cards.
-  One shared card fails the check with `boundary-mixed`.
+  Assign P3 to `reopen` exactly once. One shared card for P2 and Q2 fails
+  the check with `boundary-mixed`.
 - **Link.** Open card R already requires reopening after reload. Link P3 to R
   and create no card for it.
 - **Wrong link.** P3 is linked to open card S, which only renames the reload
