@@ -1,6 +1,9 @@
 package boardruntime
 
 import (
+	"crypto/sha256"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,5 +93,91 @@ func TestRemoveEmptyCleanupDirLeavesSymlinkAndNonDirectory(t *testing.T) {
 	}
 	if err := removeEmptyCleanupDir(root, "tasks/absent"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCleanupWorktreeLock(t *testing.T) {
+	for name, policy := range receiptPolicies(t) {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{"tasks/done/001-done.md": doneCard("TASK-1")}
+			if name != "legacy" {
+				raw, err := policy.Canonical()
+				if err != nil {
+					t.Fatal(err)
+				}
+				files["tasks/.task-manager-policy.json"] = string(raw)
+				files["tasks/.task-manager-transitions.json"] = fmt.Sprintf(
+					`{"schemaVersion":2,"policyDigest":"%x","records":[]}`, sha256.Sum256(raw))
+			}
+			root := cleanupRepo(t, files)
+			gitRun(t, root, "switch", "-q", "-c", "first")
+			peer := filepath.Join(t.TempDir(), "peer")
+			gitRun(t, root, "worktree", "add", "-q", "-b", "second", peer, "source")
+			ctx := t.Context()
+			oid, err := revParse(ctx, root, "source")
+			if err != nil {
+				t.Fatal(err)
+			}
+			expected := CleanupEntry{SourceOID: oid, Path: "tasks/done/001-done.md"}
+			paths := func(dir string) (string, string) {
+				t.Helper()
+				raw, err := git(ctx, dir, "rev-parse", "--absolute-git-dir")
+				if err != nil {
+					t.Fatal(err)
+				}
+				external := filepath.Join(strings.TrimSpace(string(raw)), "ce", "task-cleanup", "apply.lock")
+				local := filepath.Join(dir, ".ce-task-cleanup.lock")
+				if name == "legacy" {
+					return local, external
+				}
+				return external, local
+			}
+			first, otherFirst := paths(root)
+			second, otherSecond := paths(peer)
+			assertLock := func(path string, held bool) {
+				t.Helper()
+				info, err := os.Lstat(path)
+				if held {
+					if err != nil || !info.IsDir() {
+						t.Fatalf("expected lock directory %s: %v", path, err)
+					}
+				} else if !os.IsNotExist(err) {
+					t.Fatalf("unexpected lock at %s: %v", path, err)
+				}
+			}
+
+			// The proof callback runs while the real cleanup lock is held.
+			// Stop there so this checks contention without deleting any cards.
+			stop := errors.New("stop at cleanup proof")
+			err = applyCleanupGroup(ctx, root, "source", expected, func() ([]CleanupEntry, error) {
+				assertLock(first, true)
+				assertLock(otherFirst, false)
+				err := applyCleanupGroup(ctx, root, "source", expected, func() ([]CleanupEntry, error) {
+					t.Fatal("second cleanup entered the same worktree")
+					return nil, stop
+				})
+				if !errors.Is(err, os.ErrExist) {
+					t.Fatalf("same-worktree contention: %v", err)
+				}
+				err = applyCleanupGroup(ctx, peer, "source", expected, func() ([]CleanupEntry, error) {
+					assertLock(first, true)
+					assertLock(second, true)
+					assertLock(otherSecond, false)
+					return nil, stop
+				})
+				if !errors.Is(err, stop) {
+					t.Fatalf("linked worktree could not enter cleanup: %v", err)
+				}
+				assertLock(first, true)
+				assertLock(second, false)
+				return nil, stop
+			})
+			if !errors.Is(err, stop) {
+				t.Fatalf("first cleanup: %v", err)
+			}
+			for _, path := range []string{first, second, otherFirst, otherSecond} {
+				assertLock(path, false)
+			}
+		})
 	}
 }
