@@ -173,8 +173,15 @@ func (r *Work) applyWait(c *Card, w workWait, now time.Time) {
 	}
 }
 
-func workRow(c *Card, index *completionIndex, w workWait, now time.Time) Work {
-	r := Work{ID: c.ID, Path: c.RepoRel(), Title: c.Title, Phase: c.Zone, State: c.Zone}
+// Keep the single unmet reference separate from the formatted subject.
+type projectedWork struct {
+	Work
+	prerequisite string
+	held         bool
+}
+
+func workRow(c *Card, index *completionIndex, w workWait, now time.Time) projectedWork {
+	r := projectedWork{Work: Work{ID: c.ID, Path: c.RepoRel(), Title: c.Title, Phase: c.Zone, State: c.Zone}}
 	parts := strings.Split(c.TasksRel, "/")
 	pos, _, ok := ZoneSegment(parts)
 	if ok && (strings.EqualFold(parts[pos], "suspended") || strings.EqualFold(parts[pos], "suspend")) {
@@ -214,6 +221,8 @@ func workRow(c *Card, index *completionIndex, w workWait, now time.Time) Work {
 			r.State, r.Detail = "unknown", "unresolved dependency"
 			ids = append(ids, gaps.Dangling...)
 			ids = append(ids, gaps.CaseMismatch...)
+		} else if len(ids) == 1 {
+			r.prerequisite = ids[0]
 		}
 		r.Subject = strings.Join(ids, ", ")
 		return r
@@ -225,19 +234,19 @@ func workRow(c *Card, index *completionIndex, w workWait, now time.Time) Work {
 			r.applyWait(c, w, now)
 		}
 	} else if (c.Zone == "todo" || c.Zone == "review") && len(c.Raw) > 0 {
-		r.Detail = workCriteriaDetail(c)
+		r.Detail, r.held = workCriteriaDetail(c)
 	}
 	return r
 }
 
-func workCriteriaDetail(c *Card) string {
+func workCriteriaDetail(c *Card) (detail string, held bool) {
 	hold := todoRoutingHold(c)
 	if hold == invalidTodoMetadata {
-		return ""
+		return "", false
 	}
 	// Routing applies to starting work. Review shows the remaining checks.
 	if c.Zone == "todo" && hold != "" {
-		return hold
+		return hold, true
 	}
 
 	open := 0
@@ -247,14 +256,14 @@ func workCriteriaDetail(c *Card) string {
 		}
 		rest, ok := verifyBindingRest(criterion.Text)
 		if !ok || !humanBindingRe.MatchString(rest) {
-			return ""
+			return "", false
 		}
 		open++
 	}
 	if open == 0 {
-		return ""
+		return "", false
 	}
-	return fmt.Sprintf("outstanding human checks: %d", open)
+	return fmt.Sprintf("outstanding human checks: %d", open), false
 }
 
 func validWorkDependencies(fields map[string]yaml.Node) bool {
@@ -299,6 +308,8 @@ func projectWork(cards []*Card, waits map[string]workWait, now time.Time) ([]Wor
 	index := buildCompletionIndex(cards)
 	rows := make([]Work, 0)
 	seen := map[string]bool{}
+	prerequisites := map[string][]int{}
+	labels := map[string]string{}
 	for _, c := range cards {
 		if c == nil || kindDir(c.TasksRel) != "" {
 			continue
@@ -320,15 +331,70 @@ func projectWork(cards []*Card, waits map[string]workWait, now time.Time) ([]Wor
 			return nil, fmt.Errorf("work view: ambiguous card %q", c.ID)
 		}
 		seen[c.ID] = true
-		rows = append(rows, workRow(c, index, waits[c.ID], now))
+		row := workRow(c, index, waits[c.ID], now)
+		if row.prerequisite != "" {
+			prerequisites[row.prerequisite] = append(prerequisites[row.prerequisite], len(rows))
+		}
+		if row.Phase == "blocked" {
+			labels[row.ID] = row.ID + " is blocked"
+		} else if row.held {
+			labels[row.ID] = row.ID + ": " + row.Detail
+		}
+		rows = append(rows, row.Work)
 	}
 	for id := range waits {
 		if !seen[id] {
 			return nil, fmt.Errorf("work view: no open card for %q", id)
 		}
 	}
+	var aliases []cardIdentifiers
+	for id, positions := range prerequisites {
+		label := labels[id]
+		if label == "" {
+			continue
+		}
+		if aliases == nil {
+			aliases = workDependencyAliases(cards)
+		}
+		if uniqueWorkDependency(aliases, id) {
+			for _, pos := range positions {
+				rows[pos].Detail = label
+			}
+		}
+	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].State == "ready-to-resume" && rows[j].State != "ready-to-resume" })
 	return rows, nil
+}
+
+// The board also accepts filename, prefix and zero-padded aliases. Collect
+// both identifiers once per card, including cards outside the work view.
+func workDependencyAliases(cards []*Card) []cardIdentifiers {
+	aliases := make([]cardIdentifiers, len(cards))
+	for i, c := range cards {
+		if c != nil {
+			aliases[i].add(c.ID)
+			aliases[i].add(filepath.Base(c.RepoRel()))
+		}
+	}
+	return aliases
+}
+
+// The caller has already found a visible row with this exact ID.
+func uniqueWorkDependency(aliases []cardIdentifiers, id string) bool {
+	norm := normalizeCardID(id)
+	if norm == "" {
+		return false
+	}
+	found := false
+	for _, a := range aliases {
+		if depSatisfied(id, a.ids) || (norm != id && depSatisfied(norm, a.ids)) {
+			if found {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
 }
 
 func RenderWork(w io.Writer, rows []Work, asJSON bool) error {
