@@ -2,9 +2,12 @@ package taskflow
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -122,5 +125,72 @@ func TestActiveBoardPolicyDoesNotTreatOrphanPolicyAsDefault(t *testing.T) {
 	writeRoleFixture(t, root, "tasks/.task-manager-policy.json", "{}")
 	if _, err := ActiveBoardPolicy(root); err == nil {
 		t.Fatal("orphan policy silently became default")
+	}
+}
+
+func TestFileRoleReadinessJSONAndMissingBoard(t *testing.T) {
+	const guide = "approved guidance\n"
+	for name, policy := range map[string]boardpolicy.Policy{"v4": rolePolicy(t), "v5": rolePolicyV5(t, guide)} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			writeRoleFixture(t, root, "tasks/AGENTS.md", guide)
+			writeRoleFixture(t, root, "tasks/unowned.txt", "unexpected\n")
+			lint, err := LintWithPolicy(root, policy)
+			if err != nil {
+				t.Fatal(err)
+			}
+			preflight, err := preflightCheckWithPolicy(root, PreflightOptions{}, policy)
+			if err != nil || preflight.Verdict != PreflightBlocked {
+				t.Fatalf("preflight=%+v err=%v", preflight, err)
+			}
+			var direct, nested strings.Builder
+			if err := RenderLintJSON(&direct, lint); err != nil {
+				t.Fatal(err)
+			}
+			if err := RenderPreflightJSON(&nested, preflight); err != nil {
+				t.Fatal(err)
+			}
+			var report map[string]any
+			var envelope struct {
+				Strays map[string]any `json:"strays"`
+			}
+			if err := json.Unmarshal([]byte(direct.String()), &report); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(nested.String()), &envelope); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(report, envelope.Strays) {
+				t.Fatalf("lint=%v preflight.strays=%v", report, envelope.Strays)
+			}
+			issues, ok := report["structure"].([]any)
+			if report["clean"] != false || !ok || len(issues) != 1 {
+				t.Fatalf("lint JSON lost the structural finding: %v", report)
+			}
+			issue, _ := issues[0].(map[string]any)
+			detail, _ := issue["detail"].(string)
+			if issue["path"] != "tasks/unowned.txt" || detail == "" {
+				t.Fatalf("structure entry=%v", issues[0])
+			}
+			gate := runGateWithPolicy(context.Background(), io.Discard, true, policy)
+			if gate.Status != "not-ready" || gate.Summary != GateSummaryLint || gate.FailedStep != GateStepLint {
+				t.Fatalf("structural finding gate=%+v", gate)
+			}
+
+			if err := os.Rename("tasks", "retained"); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := LintWithPolicy(root, policy); got != nil || !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("missing board lint=%+v err=%v", got, err)
+			}
+			if got, err := preflightCheckWithPolicy(root, PreflightOptions{}, policy); got != nil || !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("missing board preflight=%+v err=%v", got, err)
+			}
+			gate = runGateWithPolicy(context.Background(), io.Discard, true, policy)
+			if gate.Status != "unavailable" || gate.Summary != GateSummaryUnavailable || gate.FailedStep != GateStepLint {
+				t.Fatalf("missing board gate=%+v", gate)
+			}
+		})
 	}
 }
