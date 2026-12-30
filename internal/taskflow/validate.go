@@ -546,7 +546,7 @@ func validateCardsIn(ctx context.Context, root, tasksDir string, cards []*Card, 
 		results = append(results, result)
 	}
 	// Corpus-level plan-metadata findings fold into the cards they belong to.
-	reportInvalidPlanMetadata(buildPlanMetadataCensus(cards), results)
+	reportInvalidPlanMetadata(buildPlanMetadataCensus(tasksDir, cards), results)
 	// The decisions index is a corpus rule whose finding belongs to a file the
 	// walk never yields: README.md is not a card. It gets a result of its own
 	// so the drift is counted and printed like any other failure.
