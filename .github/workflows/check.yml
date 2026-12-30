@@ -44,10 +44,26 @@ jobs:
           go install github.com/ScriptonBasestar/dva/cmd/dva@71c37c57a7b975014670211fa059aa93e0b3aba5
           test -x "$GOBIN/dva"
           echo "$GOBIN" >> "$GITHUB_PATH"
+      - name: Build pre-policy and pre-revision writers
+        if: steps.prior.outputs.source_run == ''
+        shell: bash
+        run: |
+          build_writer() {
+            local commit="$1" name="$2"
+            local source="$RUNNER_TEMP/$name-src"
+            git merge-base --is-ancestor "$commit" HEAD
+            mkdir "$source"
+            git archive "$commit" | tar -xf - -C "$source"
+            (cd "$source" && GOWORK=off go build -mod=readonly -o "$RUNNER_TEMP/$name" ./cmd/taskchain-task-manager)
+          }
+          build_writer 451e15d56720a0a3ca186b5808b00b5d452e1623 pre-policy
+          build_writer 94661e640972b7fef152f1ba7b88c0b28922cbec pre-revision
       - name: Run dva ci full
         if: steps.prior.outputs.source_run == ''
         id: full
         env:
+          TASKCHAIN_POLICY_LEGACY_BINARY: ${{ runner.temp }}/pre-policy
+          TASKCHAIN_REVISION_LEGACY_BINARY: ${{ runner.temp }}/pre-revision
           TASKCHAIN_TEST_REPORT: ${{ runner.temp }}/go-tests.jsonl
         run: dva ci full
       - name: Upload Go test results

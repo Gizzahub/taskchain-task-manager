@@ -42,3 +42,12 @@ jq -r 'select(.Action == "skip" or .Action == "fail") | [.Action, .Package, .Tes
 
 CI에서는 기존 race 검사 한 번에 `-count=1 -json`을 적용한다. 테스트의 임의 출력은
 결과 파일에 넣지 않는다. 실패 진단은 작업 로그에서 확인한다.
+
+## 이전 버전의 쓰기 차단 확인
+
+전체 검사 전에 정책 도입 직전(`451e15d`)과 정책 개정 도입 직전(`94661e6`)의 CLI를
+각각 빌드한다. 두 커밋이 현재 이력에 없거나 빌드에 실패하면 검사를 중단한다.
+같은 전체 검사에서 `TestPolicyLegacyBinaryBarrier`와 `TestPolicyRevisionLegacyBinaryBarrier`가
+이 실행 파일로 이전 버전의 동작을 확인한다. 결과를 재사용할 때는 원본 실행에서 확인한다.
+로컬에서는 각각 `TASKCHAIN_POLICY_LEGACY_BINARY`와 `TASKCHAIN_REVISION_LEGACY_BINARY`를
+지정하지 않으면 해당 검사를 건너뛴다.
