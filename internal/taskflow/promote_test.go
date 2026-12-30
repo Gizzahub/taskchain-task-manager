@@ -108,6 +108,25 @@ func TestPromoteRefusalsAndRollback(t *testing.T) {
 	}
 }
 
+func TestPromoteMissingFencePrecedesBatchWrites(t *testing.T) {
+	root := t.TempDir()
+	gitInitForTest(t, root)
+	writeCards(t, root,
+		"tasks/issue/001-open.md", issueDoc("ISSUE-1", "Open", ""),
+		"tasks/issue/002-broken.md", "---\nid: ISSUE-2\ntitle: Broken\n",
+	)
+	before := readTree(t, root)
+	for _, dry := range []bool{true, false} {
+		_, err := Promote(context.Background(), root, PromoteOptions{AllOpen: true, DryRun: dry})
+		if err == nil || !strings.Contains(err.Error(), "no frontmatter") || readTree(t, root) != before {
+			t.Fatalf("dry=%v: expected structural refusal without writes, got %v", dry, err)
+		}
+		if _, err := os.Stat(filepath.Join(root, ".git", "ce", "card-id-reservations")); !os.IsNotExist(err) {
+			t.Fatalf("dry=%v: unexpected reservation: %v", dry, err)
+		}
+	}
+}
+
 func issueDoc(id, title, extra string) string {
 	return "---\nid: " + id + "\ntitle: " + title + "\ntype: bug\n" + extra + "---\n\n## Summary\n\nKeep.\n"
 }
@@ -150,4 +169,72 @@ func countMarkdown(t *testing.T, root string) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+func TestIntakeRefusesPromotionOutsideImplementation(t *testing.T) {
+	root := t.TempDir()
+	gitInitForTest(t, root)
+	for _, fields := range []string{
+		"agent: human\n", "exec-tier: ' Human '\n", "needs-human: true\n",
+		"<<: {needs-human: true}\n", "needs-human: \"false\"\n",
+		"execution-mode: decision\nneeds-human: true\n", "execution-mode: external\n",
+		"execution-mode: unknown\n",
+	} {
+		writeCards(t, root, "tasks/issue/001-owner.md", issueDoc("ISSUE-1", "Owner", fields))
+		before := readTree(t, root)
+		for _, opts := range []PromoteOptions{
+			{AllOpen: true, DryRun: true}, {AllOpen: true},
+			{Targets: []string{"ISSUE-1"}, DryRun: true}, {Targets: []string{"ISSUE-1"}},
+		} {
+			r, err := Promote(context.Background(), root, opts)
+			if err != nil || len(r.Candidates)+len(r.Promoted) != 0 || len(r.Skipped) != 1 || r.Skipped[0].Reason == "" {
+				t.Fatalf("%q: %+v, %v", fields, r, err)
+			}
+		}
+		if _, err := SelectState(root, "issue-promote", []string{"ISSUE-1"}); err == nil {
+			t.Fatalf("explicit handoff accepted %q", fields)
+		}
+		if r, err := SelectState(root, "issue-promote", nil); err != nil || len(r.Candidates) != 0 {
+			t.Fatalf("implicit handoff %q: %+v, %v", fields, r, err)
+		}
+		if readTree(t, root) != before {
+			t.Fatalf("modified board for %q", fields)
+		}
+		if _, err := os.Stat(filepath.Join(root, ".git", "ce", "card-id-reservations")); !os.IsNotExist(err) {
+			t.Fatalf("unexpected reservation for %q: %v", fields, err)
+		}
+	}
+	writeCards(t, root, "tasks/issue/002-work.md", issueDoc("ISSUE-2", "Build monitor", "needs-human: false\n")+"\n## Completion Criteria\n- [ ] Check | verify: human — owner\n")
+	r, err := Promote(context.Background(), root, PromoteOptions{AllOpen: true, Created: "2026-10-11"})
+	if err != nil || len(r.Skipped) != 1 || len(r.Promoted) != 1 || r.Promoted[0].IssueID != "ISSUE-2" {
+		t.Fatalf("mixed promotion: %+v, %v", r, err)
+	}
+}
+
+func TestPromoteUsesCodecFenceAtEOF(t *testing.T) {
+	for _, nl := range []string{"\n", "\r\n"} {
+		root := t.TempDir()
+		gitInitForTest(t, root)
+		raw := func(id, extra string) string {
+			return strings.ReplaceAll("---\nid: ISSUE-"+id+"\ntitle: Example\ntype: bug\n"+extra+"---", "\n", nl)
+		}
+		work, closed, human := raw("1", ""), raw("2", "resolution: fixed\n"), raw("3", "agent: human\n")
+		writeCards(t, root, "tasks/issue/001-open.md", work, "tasks/issue/002-closed.md", closed, "tasks/issue/003-human.md", human)
+		before := readTree(t, root)
+		preview, err := Promote(context.Background(), root, PromoteOptions{AllOpen: true, DryRun: true})
+		if err != nil || len(preview.Candidates) != 1 || preview.Candidates[0].IssueID != "ISSUE-1" || len(preview.Skipped) != 2 || readTree(t, root) != before {
+			t.Fatalf("preview: %+v, %v", preview, err)
+		}
+		result, err := Promote(context.Background(), root, PromoteOptions{AllOpen: true, Created: "2026-10-11"})
+		if err != nil || len(result.Promoted) != 1 || len(result.Skipped) != 2 {
+			t.Fatalf("apply: %+v, %v", result, err)
+		}
+		want := strings.TrimSuffix(work, "---") + "promoted-to: [" + result.Promoted[0].TaskID + "]" + nl + "---"
+		for path, expected := range map[string]string{"001-open.md": want, "002-closed.md": closed, "003-human.md": human} {
+			got, err := os.ReadFile(filepath.Join(root, "tasks", "issue", path))
+			if err != nil || string(got) != expected {
+				t.Fatalf("%s: %q, %v", path, got, err)
+			}
+		}
+	}
 }

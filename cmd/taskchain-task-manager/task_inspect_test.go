@@ -123,3 +123,21 @@ func TestBoardInspectionEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBoardInspectionTypedHumanMetadata(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TASKS_DIR", "tasks")
+	t.Setenv("TASKCHAIN_TRACKER", "local")
+	writeCardFile(t, "tasks/todo/001-quoted.md", "---\nid: TASK-1\nneeds-human: \"true\"\n---\n")
+	writeCardFile(t, "tasks/todo/002-merged.md", "---\nid: TASK-2\n<<: {needs-human: true}\n---\n")
+	writeCardFile(t, "tasks/todo/003-false.md", "---\nid: TASK-3\nneeds-human: false\n---\n")
+	for _, mode := range []string{"discover", "diagnose"} {
+		r := inspectCLI(t, mode)
+		if len(r.Cards) != 3 || r.Cards[0].Human || !r.Cards[1].Human || r.Cards[2].Human {
+			t.Fatalf("%s: %+v", mode, r.Cards)
+		}
+		if mode == "diagnose" && (len(r.Findings) != 1 || r.Findings[0].Code != "invalid-frontmatter" || r.Findings[0].Path != r.Cards[0].Path) {
+			t.Fatal(r.Findings)
+		}
+	}
+}

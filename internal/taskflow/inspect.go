@@ -27,6 +27,8 @@ type ObservedCard struct {
 	Status   Status `json:"status"`
 	Archived bool   `json:"archived"`
 	Human    bool   `json:"human"`
+
+	invalidMetadata bool
 }
 type InspectionFinding struct {
 	Code     string `json:"code"`
@@ -82,7 +84,14 @@ func InspectBoard(root, tracker, mode string) (Inspection, error) {
 	ids := map[string][]*Card{}
 	keys := map[string][]*Card{}
 	for _, c := range cards {
-		r.Cards = append(r.Cards, ObservedCard{c.ID, c.RepoRel(), c.Status, storageDir(c.TasksRel) != "", card.HumanAssignment(c.Agent, c.ExecTier) || c.Frontmatter["needs-human"] == "true"})
+		// The lenient board reader flattens YAML strings and booleans. Use the
+		// queue decoder before treating needs-human as a typed declaration.
+		doc, err := card.Parse(c.Raw)
+		r.Cards = append(r.Cards, ObservedCard{
+			ID: c.ID, Path: c.RepoRel(), Status: c.Status, Archived: storageDir(c.TasksRel) != "",
+			Human:           card.HumanAssignment(c.Agent, c.ExecTier) || (err == nil && doc.NeedsHuman()),
+			invalidMetadata: err != nil,
+		})
 		if id, err := cardid.Parse(c.ID); err == nil {
 			ids[id.Key()] = append(ids[id.Key()], c)
 		}
@@ -102,7 +111,7 @@ func (r *Inspection) diagnose(c *Card, obs ObservedCard, ids, keys map[string][]
 	add := func(code, evidence, next string) {
 		r.Findings = append(r.Findings, InspectionFinding{code, obs.Path, evidence, next})
 	}
-	if _, _, _, err := parseCanonicalDocument(string(c.Raw)); err != nil {
+	if _, _, _, err := parseCanonicalDocument(string(c.Raw)); err != nil || obs.invalidMetadata {
 		add("invalid-frontmatter", "Card metadata could not be parsed", "Repair the metadata before interpreting the card.")
 		return
 	}

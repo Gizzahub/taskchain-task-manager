@@ -175,6 +175,16 @@ func (d *Document) SetStatusCell(status string) ([]byte, bool, error) {
 	return d.Bytes(), false, nil
 }
 
+// FrontmatterEnd returns the byte offset of the closing fence using the same
+// boundaries as Parse. It checks framing only, not the YAML or its fields.
+func FrontmatterEnd(raw []byte) (int, error) {
+	fm, _, _, err := splitFrontmatterWithOffset(raw)
+	if err != nil {
+		return 0, err
+	}
+	return bytes.IndexByte(raw, '\n') + 1 + len(fm), nil
+}
+
 func splitFrontmatter(raw []byte) ([]byte, []byte, error) {
 	fm, _, body, err := splitFrontmatterWithOffset(raw)
 	return fm, body, err

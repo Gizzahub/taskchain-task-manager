@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/card"
 )
 
 // ErrPromoteInput marks a refusal caused by what the caller asked for.
@@ -147,7 +149,15 @@ func promoteCandidates(cards []*Card, finished *completionIndex, opts PromoteOpt
 			})
 			continue
 		}
-		if reason := skipReason(card, states[card.RepoRel()]); reason != "" {
+		reason := skipReason(card, states[card.RepoRel()])
+		if reason == "" {
+			// A structural error must abort the batch before reserving IDs.
+			if _, err := promotionStampOffset(card.Raw, card.RepoRel()); err != nil {
+				return nil, nil, err
+			}
+			reason = promotionRoutingHold(card)
+		}
+		if reason != "" {
 			issueID := id
 			if issueID == "" {
 				issueID = displayID(card)
@@ -184,6 +194,19 @@ func skipReason(card *Card, state string) string {
 	}
 	if len(card.PromotedTo) > 0 {
 		return "already promoted to " + strings.Join(card.PromotedTo, ", ") + "; an existing link is never overwritten"
+	}
+	return ""
+}
+
+// Promotion creates an implementation card without inheriting execution
+// metadata. Do not silently turn an owner's action into agent work.
+func promotionRoutingHold(c *Card) string {
+	doc, err := card.Parse(c.Raw)
+	if err != nil {
+		return "invalid card metadata; repair the issue before promotion"
+	}
+	if doc.ExecutionMode() != "implementation" || doc.NeedsHuman() {
+		return "human or non-implementation action; keep the original route"
 	}
 	return ""
 }
@@ -307,9 +330,9 @@ func stampPromotedTo(root, repoRel, taskID string) error {
 	if err != nil {
 		return fmt.Errorf("stamp promoted-to on %s: %w", repoRel, err)
 	}
-	fence := closingFenceOffset(raw)
-	if fence < 0 {
-		return fmt.Errorf("stamp promoted-to on %s: card has no frontmatter", repoRel)
+	fence, err := promotionStampOffset(raw, repoRel)
+	if err != nil {
+		return err
 	}
 	nl := "\n"
 	if bytes.Contains(raw, []byte("\r\n")) {
@@ -328,29 +351,12 @@ func stampPromotedTo(root, repoRel, taskID string) error {
 	return nil
 }
 
-func closingFenceOffset(raw []byte) int {
-	text := string(raw)
-	rest, ok := strings.CutPrefix(text, "---\n")
-	prefix := 4
-	if !ok {
-		rest, ok = strings.CutPrefix(text, "---\r\n")
-		prefix = 5
-		if !ok {
-			return -1
-		}
+func promotionStampOffset(raw []byte, repoRel string) (int, error) {
+	offset, err := card.FrontmatterEnd(raw)
+	if err != nil {
+		return 0, fmt.Errorf("stamp promoted-to on %s: card has no frontmatter: %w", repoRel, err)
 	}
-	offset := 0
-	for {
-		nl := strings.IndexByte(rest[offset:], '\n')
-		if nl < 0 {
-			return -1
-		}
-		lineEnd := offset + nl
-		if strings.TrimRight(rest[offset:lineEnd], "\r") == "---" {
-			return prefix + offset
-		}
-		offset = lineEnd + 1
-	}
+	return offset, nil
 }
 
 // RenderPromoteText writes candidates, then promotions, then skips.
