@@ -107,6 +107,8 @@ one. Reserve parallel suggestions for disjoint changes and resources.
 Use time as a budget only. Respect the supplied attempt limit and identify
 what remains beyond it. Never reset spent budget when replanning. Choose
 the smallest sufficient checks for the risk while preserving required gates.
+For each new criterion, [select the evidence](../task-manager-intake/references/classification.md)
+and identify who can obtain it. Carry existing approval requirements forward.
 
 ## Return the plan
 

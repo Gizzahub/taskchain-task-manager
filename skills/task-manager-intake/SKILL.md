@@ -19,7 +19,9 @@ maintenance proposal use [board audit](references/audit.md) and stop there.
 
 ## 1. Compare with existing cards
 
-Search open and archived cards of the repository that owns the problem. Compare
+Use the board's designated writer for duplicate lookup and registration.
+Never register the same finding through a second tool. Search open and
+archived cards of the repository that owns the problem. Compare
 cause, target behavior and acceptance scope as in the
 [discovery skill](../task-manager-discovery/SKILL.md), then act on the result by
 the table below. Read every item of a card that collects several problems. A
@@ -96,6 +98,7 @@ permissions, and integrate only the card. If permission is missing or the
 command fails, report the request as a candidate and continue independent work.
 Never create or repair a card by editing files around the writer.
 
+Choose [evidence for each new criterion](references/classification.md).
 State the needed result, evidence and observed version, completion criteria,
 requesting card, urgency and its reason. Offer an implementation only as a
 suggestion. Mark product scope questions as decisions. Refer across repositories

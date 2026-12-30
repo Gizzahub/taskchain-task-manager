@@ -41,3 +41,26 @@ Honor narrower host rules, claims, holds and required waits. A missing or
 invalid eligibility result cannot grant execution. Never derive permission
 from a title or unchecked human verification criterion. Preserve human
 dependencies in plans. Recheck eligibility before dispatch.
+
+## Choose evidence for new completion criteria
+
+Name the observable result and the smallest evidence that establishes it.
+Combine the following when a criterion makes several claims.
+
+- For a file, code or CLI property, use a repeatable check supported by the
+  host. A file's presence establishes only that it exists.
+- For design, wording or a procedure, identify the rule and examples an
+  independent reviewer should compare with the change. Use an independent
+  agent where the host permits it. Record the reviewed revision and verdict.
+- For runtime behavior, require a scenario result or CI job log covering
+  that behavior on the relevant revision. For example, after interruption
+  with two of three attempts spent, show that resume submits no integrated
+  work again and retains one attempt. A walkthrough covers the instructions
+  only. Keep failed, unrun and missing evidence distinct.
+- Reserve new human checks for a decision, permission or observation that
+  requires a person. Name who must do what and what would settle it.
+
+Preserve existing human criteria and mandatory gates. Use only verification
+forms supported by the board. If it cannot express a check, describe the
+needed evidence and report the gap. Never invent a verification tag, mark
+the criterion met or default it to human review because tooling is missing.
