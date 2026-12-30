@@ -101,3 +101,50 @@ func TestTaskNewOriginKeyReplayKeepsValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestTaskNewOriginKeyLiveParentScope(t *testing.T) {
+	for _, tc := range []struct {
+		dir             string
+		wantParentError bool
+	}{
+		{"plan", true},
+		{"archive/plan", false},
+		{"_archive/plan", false},
+	} {
+		t.Run(tc.dir, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			t.Setenv("TASKS_DIR", "tasks")
+			if err := os.Mkdir("tasks", 0755); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"new", "task", "--title", "Child", "--origin-key", "parent/child", "--json"}
+			if code, out, diag := runTaskOut(t, args...); code != 0 {
+				t.Fatalf("create: %d %s %s", code, out, diag)
+			}
+			const path = "tasks/todo/001-child.md"
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			child := strings.Replace(string(raw), "id: TASK-001\n", "id: TASK-001\nparent: PLAN-001\n", 1)
+			writeCardFile(t, path, child)
+			writeCardFile(t, "tasks/"+tc.dir+"/001-parent.md", "---\nid: PLAN-001\ntitle: Parent\ntype: plan\nchildren: []\n---\n")
+			code, out, diag := runTaskOut(t, args...)
+			var got struct {
+				Existing, Valid bool
+				ID              string
+				Errors          []string
+			}
+			wantCode := 0
+			if tc.wantParentError {
+				wantCode = 1
+			}
+			if err := json.Unmarshal([]byte(out), &got); err != nil || code != wantCode || !got.Existing || got.ID != "TASK-001" || got.Valid == tc.wantParentError || strings.Contains(strings.Join(got.Errors, " "), "does not list this child") != tc.wantParentError {
+				t.Fatalf("replay: %d %s %s (%v)", code, out, diag, err)
+			}
+			if after, err := os.ReadFile(path); err != nil || string(after) != child {
+				t.Fatalf("child changed on replay: %v", err)
+			}
+		})
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -130,7 +131,15 @@ func ValidateExistingCard(ctx context.Context, root, path string) (ValidationRes
 	}
 	for _, card := range cards {
 		if card.RepoRel() == path {
-			result := validateCard(ctx, root, tasksDirName(), card, buildCorpusIndex(root), &Citations{}, cardCheck{skipVacuousProbe: storageDir(card.TasksRel) != ""})
+			archived := storageDir(card.TasksRel) != ""
+			if !archived {
+				// Lookup needs the entire board, but live validation uses the
+				// same plan membership as ValidateAll, excluding storage.
+				cards = slices.DeleteFunc(cards, func(c *Card) bool {
+					return storageDir(c.TasksRel) != ""
+				})
+			}
+			result := validateCard(ctx, root, tasksDirName(), card, buildCorpusIndex(root), &Citations{}, cardCheck{skipVacuousProbe: archived})
 			results := []ValidationResult{result}
 			reportInvalidPlanMetadata(buildPlanMetadataCensus(cards), results)
 			return results[0], nil
