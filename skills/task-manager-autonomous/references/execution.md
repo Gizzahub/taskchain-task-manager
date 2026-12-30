@@ -21,6 +21,13 @@ the missing scope and continue with independently authorized items from
 `agentRunnable`. Never infer a scope from prose or claim a skipped item.
 An empty agent list with outstanding scope requests is not completion.
 
+Even when both queue counts are zero and `needsScope` is absent, check
+the agreed scope for pending reviews, waits and human verification before
+reporting completion. For the repository's default `tasks/` board, use
+`TASKS_DIR=tasks taskchain-task-manager task board --work --json` from its root and read
+the relevant cards' unchecked criteria. For another board, use its declared
+view. Do not dispatch work or close cards from the counts alone.
+
 ## One unfinished item at a time
 
 1. Before selection require the host's readiness verdict. If unavailable,

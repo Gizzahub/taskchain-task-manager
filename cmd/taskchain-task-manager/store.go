@@ -24,6 +24,14 @@ type entryList struct {
 	Entries []taskstore.Entry `json:"entries"`
 }
 
+const queueHelp = `
+agentRunnableCount=0 alone cannot establish completion.
+Check needsScope for missing paths and runnable for entries with needsHuman=true.
+For review and waiting work, run taskchain-task-manager task board --work --json
+from the repository root with TASKS_DIR set to a relative path to the same board as --dir.
+Check the cards for required human verification.
+`
+
 func runStore(args []string, out, errOut io.Writer) int {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(errOut)
@@ -43,6 +51,9 @@ func runStore(args []string, out, errOut io.Writer) int {
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			if args[0] == "queue" {
+				fmt.Fprint(errOut, queueHelp)
+			}
 			return 0
 		}
 		return 2
