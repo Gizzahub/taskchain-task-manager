@@ -185,6 +185,16 @@ func workRow(c *Card, index *completionIndex, w workWait, now time.Time) Work {
 		r.Reason = c.Frontmatter["blocked-reason"]
 		r.Condition = c.Frontmatter["unblock-condition"]
 		r.Owner = c.Frontmatter["owner"]
+		var missing []string
+		if strings.TrimSpace(r.Reason) == "" {
+			missing = append(missing, "blocked-reason")
+		}
+		if strings.TrimSpace(r.Condition) == "" {
+			missing = append(missing, "unblock-condition")
+		}
+		if len(missing) > 0 {
+			r.Detail = "missing blocker fields: " + strings.Join(missing, ", ")
+		}
 		return r
 	}
 	// The normal reader tolerates malformed legacy data. An absent or

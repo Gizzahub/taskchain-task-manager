@@ -2,6 +2,7 @@ package taskflow
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -62,6 +63,9 @@ func TestWorkViewConditions(t *testing.T) {
 			if rows[0].State != tt.want {
 				t.Fatalf("got %+v", rows[0])
 			}
+			if tt.name == "failure" && rows[0].Detail != "" {
+				t.Fatalf("unexpected blocker detail for a failed observation: %+v", rows[0])
+			}
 			// Neither a current success nor an old observation can undo a manual stop.
 			for _, zone := range []string{"suspended", "blocked"} {
 				paused := ParseCard(filepath.ToSlash(filepath.Join(zone, "001-a.md")), c.Raw)
@@ -69,6 +73,54 @@ func TestWorkViewConditions(t *testing.T) {
 				if err != nil || rows[0].State != zone {
 					t.Fatalf("%s: %+v %v", zone, rows, err)
 				}
+			}
+		})
+	}
+}
+
+func TestWorkViewBlockedFields(t *testing.T) {
+	for _, tc := range []struct {
+		name, metadata, reason, condition, detail string
+	}{
+		{"missing", "", "", "", "missing blocker fields: blocked-reason, unblock-condition"},
+		{"blank reason", "blocked-reason: '  '\nunblock-condition: tests pass\n", "", "tests pass", "missing blocker fields: blocked-reason"},
+		{"blank condition", "blocked-reason: failed\nunblock-condition: '  '\n", "failed", "", "missing blocker fields: unblock-condition"},
+		{"complete", "blocked-reason: failed\nunblock-condition: tests pass\n", "failed", "tests pass", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := "---\nid: TASK-001\ntitle: example\nowner: reviewer\n" + tc.metadata + "---\n"
+			card := ParseCard("blocked/001-a.md", []byte(raw))
+			rows, err := WorkView(t.TempDir(), []*Card{card}, time.Now())
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("rows = %+v, err = %v", rows, err)
+			}
+			row := rows[0]
+			if row.Phase != "blocked" || row.State != "blocked" || row.Owner != "reviewer" ||
+				strings.TrimSpace(row.Reason) != tc.reason || strings.TrimSpace(row.Condition) != tc.condition || row.Detail != tc.detail {
+				t.Fatalf("unexpected blocked row: %+v", row)
+			}
+
+			var output strings.Builder
+			if err := RenderWork(&output, rows, false); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(output.String(), "  detail: "); got != (tc.detail != "") ||
+				(tc.detail != "" && !strings.Contains(output.String(), "  detail: "+tc.detail+"\n")) {
+				t.Fatalf("unexpected text: %q", output.String())
+			}
+			output.Reset()
+			if err := RenderWork(&output, rows, true); err != nil {
+				t.Fatal(err)
+			}
+			var decoded struct {
+				Work []map[string]string
+			}
+			if err := json.Unmarshal([]byte(output.String()), &decoded); err != nil || len(decoded.Work) != 1 {
+				t.Fatalf("JSON = %q, err = %v", output.String(), err)
+			}
+			detail, present := decoded.Work[0]["detail"]
+			if detail != tc.detail || present != (tc.detail != "") {
+				t.Fatalf("unexpected JSON: %q", output.String())
 			}
 		})
 	}
