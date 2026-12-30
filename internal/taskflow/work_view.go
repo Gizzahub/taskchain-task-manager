@@ -214,8 +214,36 @@ func workRow(c *Card, index *completionIndex, w workWait, now time.Time) Work {
 		} else {
 			r.applyWait(c, w, now)
 		}
+	} else if c.Zone == "todo" && len(c.Raw) > 0 {
+		r.Detail = todoWorkDetail(c)
 	}
 	return r
+}
+
+func todoWorkDetail(c *Card) string {
+	hold := todoRoutingHold(c)
+	if hold == invalidTodoMetadata {
+		return ""
+	}
+	if hold != "" {
+		return hold
+	}
+
+	open := 0
+	for _, criterion := range c.Criteria() {
+		if criterion.Checked {
+			continue
+		}
+		rest, ok := verifyBindingRest(criterion.Text)
+		if !ok || !humanBindingRe.MatchString(rest) {
+			return ""
+		}
+		open++
+	}
+	if open == 0 {
+		return ""
+	}
+	return fmt.Sprintf("outstanding human checks: %d", open)
 }
 
 func validWorkDependencies(fields map[string]yaml.Node) bool {

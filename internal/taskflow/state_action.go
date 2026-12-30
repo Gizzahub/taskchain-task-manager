@@ -192,10 +192,12 @@ func stateCandidates(root string, cards []*Card, zone string, selected []string)
 	return chosen, nil
 }
 
+const invalidTodoMetadata = "invalid card metadata; correct the frontmatter before retrying"
+
 func todoRoutingHold(c *Card) string {
 	doc, err := card.Parse(c.Raw)
 	if err != nil {
-		return "invalid card metadata; correct the frontmatter before retrying"
+		return invalidTodoMetadata
 	}
 	// NeedsHuman also covers legacy agent and exec-tier human assignments.
 	if doc.ExecutionMode() != "implementation" || doc.NeedsHuman() {
