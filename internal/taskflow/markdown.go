@@ -30,7 +30,8 @@ func fenceRun(line string) (char byte, length int, bare bool) {
 	for i < len(line) && (line[i] == '`' || line[i] == '~') {
 		i++
 	}
-	if i == 0 {
+	// Short runs occur in inline code and strikethrough text.
+	if i < 3 {
 		return 0, 0, false
 	}
 	char = line[0]
