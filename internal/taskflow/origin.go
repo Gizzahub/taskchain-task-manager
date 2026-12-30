@@ -88,7 +88,14 @@ func existingOrigin(ctx context.Context, root, kind, key string) (*NewCardResult
 	if actual := cardKindForResolve(m.card); actual != kind {
 		return nil, fmt.Errorf("%w: origin-key %q already belongs to %s card %s (%s), not a %s card", ErrNewCardInput, key, actual, m.ID, m.Path, kind)
 	}
-	// Whole-board validation omits archives. Validate the selected snapshot directly.
-	verdict := validateCard(ctx, root, tasksDirName(), m.card, buildCorpusIndex(root), &Citations{})
-	return &NewCardResult{ID: m.ID, Path: m.Path, Kind: kind, ExistingVerdict: &verdict}, nil
+	result := &NewCardResult{ID: m.ID, Path: m.Path, Kind: kind, Existing: true}
+	// Only storage is outside ValidateAll. Live cards need its corpus checks too.
+	for _, part := range strings.Split(m.card.TasksRel, "/") {
+		if IsStorageDir(part) {
+			verdict := validateCard(ctx, root, tasksDirName(), m.card, buildCorpusIndex(root), &Citations{})
+			result.ArchivedVerdict = &verdict
+			break
+		}
+	}
+	return result, nil
 }

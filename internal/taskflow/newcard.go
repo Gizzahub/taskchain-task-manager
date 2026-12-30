@@ -58,7 +58,8 @@ type NewCardOptions struct {
 
 // NewCardResult is where the card landed and what it is.
 type NewCardResult struct {
-	ExistingVerdict *ValidationResult
+	Existing        bool
+	ArchivedVerdict *ValidationResult
 	Path            string
 	ID              string
 	Kind            string

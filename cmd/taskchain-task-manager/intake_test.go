@@ -146,3 +146,27 @@ func TestParseIntakeValidateOrigin(t *testing.T) {
 		t.Fatalf("code=%d out=%s err=%s", code, out.String(), diag.String())
 	}
 }
+
+func TestParseIntakeReusesLiveBoardVerdict(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("TASKS_DIR", "tasks")
+	initGitRepo(t)
+	const path = "tasks/todo/001-child.md"
+	const child = "---\nid: TASK-001\nparent: PLAN-001\norigin-key: \"group/child\"\ntitle: Child\ntype: chore\npriority: P3\ncreated: 2026-12-01\n---\n"
+	writeCardFile(t, path, child)
+	writeCardFile(t, "tasks/plan/001-parent.md", "---\nid: PLAN-001\ntitle: Parent\ntype: plan\nchildren: []\n---\n")
+	got := intakeRun(t, 0, "new", "task", "--title", "Child", "--origin-key", "group/child", "--json")
+	var result struct {
+		Existing, Valid bool
+		Errors          []string
+	}
+	if json.Unmarshal([]byte(got), &result) != nil || !result.Existing || result.Valid || !strings.Contains(strings.Join(result.Errors, "\n"), "parent: Declared parent") {
+		t.Fatal(got)
+	}
+	if raw, err := os.ReadFile(path); err != nil || string(raw) != child {
+		t.Fatalf("changed child %q: %v", raw, err)
+	}
+	if _, err := os.Stat(".git/ce/card-id-reservations/highest.json"); !os.IsNotExist(err) {
+		t.Fatalf("unexpected reservation: %v", err)
+	}
+}

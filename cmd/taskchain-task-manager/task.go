@@ -214,15 +214,15 @@ func taskNew(ctx context.Context, args []string, out io.Writer) error {
 	}
 	// Validate what was written rather than trusting the writer: the creator
 	// and the validator are two readings of one contract.
-	existing := result.ExistingVerdict != nil
+	existing := result.Existing
 	var verdict taskflow.ValidationResult
-	if existing {
-		verdict = *result.ExistingVerdict
+	if result.ArchivedVerdict != nil {
+		verdict = *result.ArchivedVerdict
 	} else {
 		verdict, err = validateWrittenCard(ctx, root, result.Path)
 	}
 	if err != nil {
-		return fmt.Errorf("validate %s after writing it: %w", result.Path, err)
+		return fmt.Errorf("validate %s: %w", result.Path, err)
 	}
 	if asJSON {
 		if err := printNewCardJSON(out, result, verdict); err != nil {
@@ -369,7 +369,7 @@ func printNewCardJSON(out io.Writer, result *taskflow.NewCardResult, verdict tas
 		Errors   []string `json:"errors"`
 		Warnings []string `json:"warnings"`
 	}{
-		Existing: result.ExistingVerdict != nil, Path: result.Path, ID: result.ID, Kind: result.Kind,
+		Existing: result.Existing, Path: result.Path, ID: result.ID, Kind: result.Kind,
 		Valid: verdict.Valid(), Errors: []string{}, Warnings: []string{},
 	}
 	for _, e := range verdict.Errors {
