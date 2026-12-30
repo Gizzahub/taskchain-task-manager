@@ -17,6 +17,9 @@ With no board, report in conversation. Never initialize a board for an audit.
    Check coverage before interpreting findings. A successful run reports
    observations, not authorization or proof of completion. On older clients inspect the declared files directly or use
    `workspace-context` with the supplied manifest and explicit card IDs.
+   Compare the paths counted by the diagnostic with the owner's card scope.
+   If a report or handoff falls outside that scope, record the coverage
+   mismatch separately. Do not classify it as a malformed card or change it.
    Report gaps in coverage and consistency. Do not use a coordinated query,
    `list --dir` or `task maintenance plan` here. Even a preview may create a
    directory or take, release or recover a lock.

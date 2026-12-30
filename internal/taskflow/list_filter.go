@@ -219,11 +219,11 @@ func RenderListSummary(w io.Writer, cards []*Card, asJSON bool) error {
 	}
 	fmt.Fprintf(w, "=== Task Summary ===\nTotal: %d tasks\n\nBy Status:\n", len(cards))
 	for _, key := range sortedCountKeys(byStatus) {
-		fmt.Fprintf(w, "  %s %s: %d\n", Status(key).Symbol(), key, byStatus[key])
+		fmt.Fprintf(w, "  %s %s: %d\n", Status(key).Symbol(), summaryLabel(key), byStatus[key])
 	}
 	fmt.Fprintln(w, "\nBy Priority:")
 	for _, key := range sortedCountKeys(byPriority) {
-		fmt.Fprintf(w, "  %s: %d\n", key, byPriority[key])
+		fmt.Fprintf(w, "  %s: %d\n", summaryLabel(key), byPriority[key])
 	}
 	if len(byCategory) > 0 {
 		fmt.Fprintln(w, "\nBy Category:")
@@ -232,6 +232,18 @@ func RenderListSummary(w io.Writer, cards []*Card, asJSON bool) error {
 		}
 	}
 	return nil
+}
+
+func summaryLabel(key string) string {
+	const unspecified = "(unspecified)"
+	switch key {
+	case "":
+		return unspecified
+	case unspecified:
+		return fmt.Sprintf("%q", key)
+	default:
+		return key
+	}
 }
 
 func sortedCountKeys(counts map[string]int) []string {
