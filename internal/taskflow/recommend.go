@@ -214,11 +214,6 @@ func RenderRecommendText(w io.Writer, report *RecommendReport) {
 		}
 	}
 	fmt.Fprintln(w, "---")
-	fmt.Fprintln(w)
-	fmt.Fprintln(w, "💡 Tip: Review the top task and start with:")
-	fmt.Fprintln(w, "   1. Open the task file")
-	fmt.Fprintln(w, "   2. Update Status to [~] In Progress")
-	fmt.Fprintln(w, "   3. Begin work")
 }
 
 func writeRecommendFaults(w io.Writer, faults []DependencyFault) {

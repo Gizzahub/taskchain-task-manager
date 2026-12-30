@@ -2,11 +2,63 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/taskstore"
 )
+
+func TestRecommendationAndQueueOnSameBoard(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const board = "team board"
+	t.Setenv("TASKS_DIR", board)
+	if err := taskstore.Init(board); err != nil {
+		t.Fatal(err)
+	}
+	const prior = board + "/_archive/done/001-old.md"
+	writeCardFile(t, prior, "---\nid: TASK-1\ntitle: Old\nstatus: done\n---\n\nOld.\n")
+	writeCardFile(t, board+"/todo/002-next.md", "---\nid: TASK-2\ntitle: Next\nstatus: pending\nallowed-paths: [src/work.go]\ndepends-on: [TASK-1]\n---\n\nNext.\n")
+	query := func(args ...string) string {
+		t.Helper()
+		var out, diag bytes.Buffer
+		if code := run(args, &out, &diag); code != 0 || diag.Len() != 0 {
+			t.Fatalf("%v: code=%d stderr=%s", args, code, diag.String())
+		}
+		return out.String()
+	}
+	queue := func() taskstore.QueueProjection {
+		t.Helper()
+		var q taskstore.QueueProjection
+		if err := json.Unmarshal([]byte(query("queue", "--dir", board, "--json")), &q); err != nil {
+			t.Fatal(err)
+		}
+		return q
+	}
+	ranking := query("task", "recommend")
+	if !strings.Contains(ranking, "002-next.md") || !strings.Contains(ranking, `Selected board: "team board"`) ||
+		!strings.Contains(ranking, "queue --dir") || strings.Contains(ranking, "Update Status") {
+		t.Fatalf("expected board-specific guidance: %s", ranking)
+	}
+	if q := queue(); q.RunnableCount != 0 || len(q.NeedsScope) != 0 {
+		t.Fatalf("unverified archive: %+v", q)
+	}
+	// Change only the prerequisite's location. The ranking stays the same.
+	if err := os.MkdirAll(board+"/done", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(prior, board+"/done/001-old.md"); err != nil {
+		t.Fatal(err)
+	}
+	if q := queue(); len(q.AgentRunnable) != 1 || q.AgentRunnable[0].Card.ID != "TASK-2" {
+		t.Fatalf("completed prerequisite: %+v", q)
+	}
+	if got := query("task", "recommend"); got != ranking {
+		t.Fatalf("ranking changed: %s", got)
+	}
+}
 
 func TestPickCommandRefusals(t *testing.T) {
 	tests := []struct {
@@ -25,6 +77,7 @@ func TestPickCommandRefusals(t *testing.T) {
 		{name: "recommend limit", args: []string{"recommend", "--limit", "0"}, code: 1, stderr: "--limit needs a positive whole number, got: 0"},
 		{name: "recommend equals", args: []string{"recommend", "--limit=2"}, code: 1, stderr: "unknown flag: --limit=2"},
 		{name: "recommend help", args: []string{"recommend", "-h"}, code: 0, stdoutHas: "--max-effort E"},
+		{name: "recommend queue", args: []string{"recommend", "--help"}, code: 0, stdoutHas: "queue --dir"},
 		{name: "promote usage", args: []string{"promote"}, code: 1, stderr: "usage: ce task promote <issue-id|path>... | ce task promote issues"},
 		{name: "promote mixed", args: []string{"promote", "issues", "ISSUE-1"}, code: 1, stderr: "`issues` selects every open issue and cannot be combined with named targets"},
 		{name: "promote flag", args: []string{"promote", "--apply"}, code: 1, stderr: "unknown flag: --apply (valid: --dry-run, --json, --help, -h)"},

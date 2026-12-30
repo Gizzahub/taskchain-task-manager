@@ -72,6 +72,9 @@ func taskRecommend(ctx context.Context, args []string, out io.Writer) error {
 		return taskflow.RenderRecommendJSON(out, report)
 	}
 	taskflow.RenderRecommendText(out, report)
+	if len(report.Recommendations) > 0 {
+		fmt.Fprintf(out, "\n💡 Tip: Selected board: %q\n%s\n", taskflow.TasksDirName(), recommendQueueHint)
+	}
 	return nil
 }
 
@@ -90,10 +93,17 @@ func knownEffort(value string) bool {
 	return false
 }
 
+const recommendQueueHint = `A ranked card may still be ineligible for execution.
+For file boards, check taskchain-task-manager queue --dir <board> --json
+using the same directory as TASKS_DIR (default: tasks).
+Confirm ownership, scope and approvals before starting.`
+
 const recommendHelp = `Usage: taskchain-task-manager task recommend [--category C] [--max-effort E] [--limit N] [--json]
 
-Score the pending cards and print the ones to start next, highest first. A
-card whose depends-on predecessor is still open drops out of the queue.
+Rank pending cards by score, highest first. An archived predecessor can
+satisfy the ranking without proving completion to the execution queue.
+` + recommendQueueHint + `
+
 When the pending pool is empty, the report says why. Exit stays 0 either
 way, including an empty board. A tasks tree that cannot be opened exits 2.
 

@@ -9,6 +9,10 @@ evidence locations. Apply the [goal evaluation](evaluation.md) as well as
 these narrower rules.
 
 For a file board, use the current ready or queue verdict for scheduling.
+`task recommend` ranks suggestions. An archived prerequisite can count
+toward ranking while the queue still needs evidence of completion. Pass
+the selected board directory to `taskchain-task-manager queue --dir <board> --json`.
+Never edit status or dispatch from a recommendation alone.
 Do not stop or reconstruct a prerequisite solely because the raw card names
 an ID listed in that item's `nonBlockingMissingDependencies`. Continue the
 authorized work. Absence does not prove completion. Check required inputs
