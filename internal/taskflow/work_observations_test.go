@@ -13,6 +13,40 @@ import (
 	"github.com/Gizzahub/taskchain-task-manager/internal/dvaqueue"
 )
 
+func TestWorkViewPinnedObservationInputs(t *testing.T) {
+	root, track := workFixture(t)
+	track.Mode = "non-blocking"
+	base := strings.TrimSpace(gitAt(t, root, "rev-parse", track.BaseRef))
+	gitAt(t, root, "switch", "sample-candidate")
+	gitAt(t, root, "commit", "--allow-empty", "-m", "new candidate")
+	head := strings.TrimSpace(gitAt(t, root, "rev-parse", track.HeadRef))
+	if err := updateDVAWork(context.Background(), root, track, nil); err != nil {
+		t.Fatal(err)
+	}
+	gitAt(t, root, "commit", "--allow-empty", "-m", "later revision")
+	cards, _, err := LoadBoardCards(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := WorkView(root, cards, time.Now())
+	if err != nil || len(rows) != 1 || len(rows[0].Observations) != 1 {
+		t.Fatal(err, rows)
+	}
+	got := rows[0].Observations[0]
+	if got.Head != head || got.Base != base || head == base || got.Status != "unknown" {
+		t.Fatal(got)
+	}
+	for _, asJSON := range []bool{false, true} {
+		var out bytes.Buffer
+		if err := RenderWork(&out, rows, asJSON); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), head) || !strings.Contains(out.String(), base) {
+			t.Fatal(out.String())
+		}
+	}
+}
+
 func TestWorkViewNonblockingObservations(t *testing.T) {
 	root, track := workFixture(t)
 	track.Mode = "non-blocking"

@@ -424,7 +424,7 @@ func RenderWork(w io.Writer, rows []Work, asJSON bool) error {
 		}
 		fmt.Fprintf(&b, "[%s] %s %s (%s)\n", row.State, id, row.Title, row.Path)
 		for _, observation := range row.Observations {
-			fmt.Fprintf(&b, "  observation: %s %s %s (%s) reason=%s observed=%s expires=%s\n", observation.Request, observation.Profile, observation.Status, observation.Next, observation.Reason, observation.ObservedAt, observation.ExpiresAt)
+			fmt.Fprintf(&b, "  observation: %s %s %s (%s) reason=%s observed=%s expires=%s head=%s base=%s\n", observation.Request, observation.Profile, observation.Status, observation.Next, observation.Reason, observation.ObservedAt, observation.ExpiresAt, observation.Head, observation.Base)
 		}
 		if row.ObservationError != "" {
 			fmt.Fprintf(&b, "  observation error: %s\n", row.ObservationError)

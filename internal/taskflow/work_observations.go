@@ -24,6 +24,8 @@ type observationSnapshot struct {
 	Failures   map[string]time.Time `yaml:"failures,omitempty"`
 }
 type WorkObservation struct {
+	Head       string `json:"head"`
+	Base       string `json:"base"`
 	Request    string `json:"request"`
 	Profile    string `json:"profile"`
 	Status     string `json:"status"`
@@ -275,7 +277,11 @@ func attachObservations(root string, rows []Work, now time.Time) error {
 			if rows[i].ID != w.Card {
 				continue
 			}
-			item := WorkObservation{Request: w.Key.Run, Profile: w.DVA.Profile, Status: "unknown", Next: w.Next, Reason: "never_observed"}
+			item := WorkObservation{
+				Request: w.Key.Run, Profile: w.DVA.Profile,
+				Head: w.Key.Candidate, Base: w.Key.Target,
+				Status: "unknown", Next: w.Next, Reason: "never_observed",
+			}
 			c, e := workCard(cards, w.Card)
 			valid := e == nil && c.RepoRel() == w.Path && fmt.Sprintf("%x", sha256.Sum256(c.Raw)) == w.Digest
 			if at, failed := failures[w.Card+"/"+w.Key.Run]; failed {
