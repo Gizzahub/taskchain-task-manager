@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
@@ -183,7 +184,43 @@ func rolePubReadOwners(s rolePubState, role rp.Role, jraw, iraw []byte, saved bo
 			return j, ids, errors.New("transition does not match retained role binding")
 		}
 	}
-	return j, ids, validateTransitionRecords(rolePubProjection(j, role.History), policy)
+	if err := validateTransitionRecords(rolePubProjection(j, role.History), policy); err != nil {
+		return j, ids, err
+	}
+	if !saved {
+		if err := rolePubPreservesOwners(s.Plan, j, ids); err != nil {
+			return j, ids, err
+		}
+	}
+	return j, ids, nil
+}
+
+// The recovery images were validated by rolePubReadState. Current owners
+// may extend them, but cannot forget reservations or replace a completion.
+func rolePubPreservesOwners(plan rolePubPlan, j rolePubJournal, ids rolePubIDs) error {
+	var priorIDs rolePubIDs
+	var priorJournal rolePubJournal
+	if err := json.Unmarshal(plan.IDTarget, &priorIDs); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(plan.JournalTarget, &priorJournal); err != nil {
+		return err
+	}
+	for _, id := range priorIDs.Reserved {
+		if _, ok := slices.BinarySearch(ids.Reserved, id); !ok {
+			return errors.New("completed publication lost an ID reservation")
+		}
+	}
+	byRequest := make(map[string]rolePubRecord, len(j.Records))
+	for _, rec := range j.Records {
+		byRequest[rec.RequestID] = rec
+	}
+	for _, prior := range priorJournal.Records {
+		if !reflect.DeepEqual(byRequest[prior.RequestID], prior) {
+			return errors.New("completed publication lost or changed a transition receipt")
+		}
+	}
+	return nil
 }
 
 // Reuse the existing transition validator without persisting a second history.

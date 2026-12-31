@@ -100,6 +100,22 @@ func rolePubAdmit(r *os.Root, session *sharedSession, s rolePubState, role rp.Ro
 	if !allowed {
 		return errors.New("artifact refuses publication route")
 	}
+	if err := rolePubVerifyInputs(r, session, s, role); err != nil {
+		return err
+	}
+	now, err := admit(role.AdoptionDigest, role.Support.ArtifactSHA256)
+	if err != nil {
+		return err
+	}
+	if err := role.Adoption.CheckWindow(now); err != nil {
+		return err
+	}
+	// A board lock coordinates writers, but does not freeze Git or manual edits.
+	// Revalidate the acknowledged inputs after the external decision.
+	return rolePubVerifyInputs(r, session, s, role)
+}
+
+func rolePubVerifyInputs(r *os.Root, session *sharedSession, s rolePubState, role rp.Role) error {
 	snap, err := rolePubSnapshot(r, s, role)
 	if err != nil {
 		return err
@@ -113,11 +129,7 @@ func rolePubAdmit(r *os.Root, session *sharedSession, s rolePubState, role rp.Ro
 	}
 	for _, wt := range inventory.Worktrees {
 		if wt.Path == role.Adoption.Root && wt.HEAD == s.Plan.Head && !wt.Bare && !wt.Locked && !wt.Prunable {
-			now, err := admit(role.AdoptionDigest, role.Support.ArtifactSHA256)
-			if err != nil {
-				return err
-			}
-			return role.Adoption.CheckWindow(now)
+			return nil
 		}
 	}
 	return errors.New("publication requires the acknowledged Git worktree and HEAD")

@@ -362,3 +362,98 @@ func TestRolePublicationConflictsAndRevision(t *testing.T) {
 		t.Fatal("obsolete request accepted")
 	}
 }
+
+func TestRolePublicationRechecksApproval(t *testing.T) {
+	for _, change := range []string{"head", "card"} {
+		t.Run(change, func(t *testing.T) {
+			dir := rolePubFixture(t, false)
+			raw, _, admit := rolePubRequest(t, dir, 4, "section-9")
+			before := boardBytes(t, dir)
+			called := false
+			card := filepath.Join(dir, "todo", "TASK-1.md")
+			var changed []byte
+			_, err := rolePubApply(dir, raw, "", func(id, artifact string) (time.Time, error) {
+				called = true
+				if change == "head" {
+					sharedGit(t, filepath.Dir(dir), "commit", "--allow-empty", "-m", "move HEAD")
+				} else {
+					old, err := os.ReadFile(card)
+					if err != nil {
+						t.Fatal(err)
+					}
+					changed = append(old, []byte("\nnew body\n")...)
+					if err := os.WriteFile(card, changed, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				return admit(id, artifact)
+			}, nil)
+			if err == nil || !called {
+				t.Fatalf("expected post-approval refusal: %v", err)
+			}
+			after := boardBytes(t, dir)
+			if change == "card" {
+				got, err := os.ReadFile(card)
+				if err != nil || !bytes.Equal(got, changed) {
+					t.Fatal("external card change was lost")
+				}
+				delete(before, "todo/TASK-1.md")
+				delete(after, "todo/TASK-1.md")
+			}
+			if !reflect.DeepEqual(before, after) {
+				t.Fatal("stale approval published owners")
+			}
+		})
+	}
+}
+
+func TestRolePublicationRetainsCompletedOwners(t *testing.T) {
+	dir := rolePubFixture(t, true)
+	if _, err := ReserveIDs(dir, []string{"TASK-77"}, false); err != nil {
+		t.Fatal(err)
+	}
+	raw, id, admit := rolePubRequest(t, dir, 5, "section-9")
+	if _, err := rolePubApply(dir, raw, "", admit, nil); err != nil {
+		t.Fatal(err)
+	}
+	next, _, approve := rolePubRequest(t, dir, 5, "section-10")
+	for _, name := range []string{idsFile, transitionsFile} {
+		path := filepath.Join(dir, name)
+		original, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var edited []byte
+		if name == idsFile {
+			var ids rolePubIDs
+			if err := json.Unmarshal(original, &ids); err != nil || len(ids.Reserved) == 0 {
+				t.Fatal("fixture lacks reserved IDs")
+			}
+			ids.Reserved = ids.Reserved[:len(ids.Reserved)-1]
+			edited = rolePubJSON(t, ids)
+		} else {
+			var journal rolePubJournal
+			if err := json.Unmarshal(original, &journal); err != nil || len(journal.Records) == 0 {
+				t.Fatal("fixture lacks completed records")
+			}
+			journal.Records = journal.Records[:0]
+			edited = rolePubJSON(t, journal)
+		}
+		if err := os.WriteFile(path, edited, 0600); err != nil {
+			t.Fatal(err)
+		}
+		before := boardBytes(t, dir)
+		if _, err := rolePubApply(dir, nil, id, nil, nil); err == nil || !strings.Contains(err.Error(), "completed publication lost") {
+			t.Fatalf("accepted loss in %s: %v", name, err)
+		}
+		if _, err := rolePubApply(dir, next, "", approve, nil); err == nil || !strings.Contains(err.Error(), "completed publication lost") {
+			t.Fatalf("adopted loss in %s: %v", name, err)
+		}
+		if !reflect.DeepEqual(before, boardBytes(t, dir)) {
+			t.Fatal("refusal modified owners")
+		}
+		if err := os.WriteFile(path, original, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
