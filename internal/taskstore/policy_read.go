@@ -44,7 +44,7 @@ func ReadActivePolicy(dir string) (policy boardpolicy.Policy, err error) {
 // Do not use it to authorize writes, probes or historical snapshots.
 func WithCurrentPolicy(dir string, consume func(boardpolicy.Policy, receiptpath.Profile) error) (err error) {
 	handled, err := withCurrentRole(dir, func(_ *os.Root, view currentRole) error {
-		return consume(view.policy, receiptpath.Profile{Base: view.selector.BaseProfile, Amendment: view.selector.Amendment})
+		return consume(view.policy, view.profile())
 	})
 	if handled || err != nil {
 		return err

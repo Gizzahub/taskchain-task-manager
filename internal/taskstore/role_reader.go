@@ -8,8 +8,10 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardfiles"
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 	"github.com/Gizzahub/taskchain-task-manager/internal/githistory"
+	"github.com/Gizzahub/taskchain-task-manager/internal/receiptpath"
 	rp "github.com/Gizzahub/taskchain-task-manager/internal/roleprotocol"
 )
 
@@ -151,10 +153,25 @@ func (v currentRole) verify(r *os.Root, shared *sharedSession) error {
 	return nil
 }
 
+func (v currentRole) profile() receiptpath.Profile {
+	return receiptpath.Profile{Base: v.selector.BaseProfile, Amendment: v.selector.Amendment}
+}
+
 // Each projection consumes the captured claims rather than reopening a
 // possibly different ledger. Absent and present-but-empty stay distinct.
 func (v currentRole) entries(r *os.Root) ([]Entry, claimsLedger, error) {
-	entries, err := listLockedAfterIDValidation(r, "", v.policy)
+	profile := v.profile()
+	if profile.Selected() {
+		scan, err := boardfiles.ScanRootWithProfile(r, v.policy, profile)
+		if err != nil {
+			return nil, claimsLedger{}, err
+		}
+		if len(scan.Findings) != 0 {
+			f := scan.Findings[0]
+			return nil, claimsLedger{}, errors.New(f.Path + ": " + f.Detail)
+		}
+	}
+	entries, err := listForProfile(r, "", v.policy, profile)
 	if err != nil {
 		return nil, claimsLedger{}, err
 	}

@@ -41,9 +41,9 @@ func activeBoardPolicyAt(root, tasksDir string) (boardpolicy.Policy, error) {
 // Keep the selected board, receipt profile and policy together until all
 // reads finish. Never return partial findings after a failed owner recheck.
 type currentBoardView struct {
-	dir          string
-	policy       boardpolicy.Policy
-	skipReceipts bool
+	dir     string
+	policy  boardpolicy.Policy
+	profile receiptpath.Profile
 }
 
 func readCurrentBoard[T any](root string, read func(currentBoardView) (T, error)) (T, error) {
@@ -60,7 +60,7 @@ func readCurrentBoard[T any](root string, read func(currentBoardView) (T, error)
 	}
 	err = taskstore.WithCurrentPolicy(board, func(policy boardpolicy.Policy, profile receiptpath.Profile) error {
 		var readErr error
-		result, readErr = read(currentBoardView{dir: dir, policy: policy, skipReceipts: profile.Selected()})
+		result, readErr = read(currentBoardView{dir: dir, policy: policy, profile: profile})
 		return readErr
 	})
 	if err != nil {

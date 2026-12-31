@@ -60,7 +60,7 @@ func ReadIntakeCards(root string) ([]*Card, error) {
 }
 
 func readIntakeView(root string, view currentBoardView) ([]*Card, error) {
-	cards, err := findCardsInWithPolicy(root, view.dir, false, &view.policy, view.skipReceipts, true)
+	cards, err := findCardsInWithPolicy(root, view.dir, false, &view.policy, view.profile.Selected(), true)
 	if err != nil {
 		return nil, fmt.Errorf("read board: %w", err)
 	}

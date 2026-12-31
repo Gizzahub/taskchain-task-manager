@@ -55,7 +55,7 @@ func lintCurrentBoard(root string, view currentBoardView) (*LintReport, error) {
 	}
 	// Scan before opening candidate cards so a card-shaped symlink is reported
 	// as a structure violation rather than followed by the Markdown reader.
-	scan, err := boardfiles.Scan(root, tasksDir, policy)
+	scan, err := boardfiles.ScanWithProfile(root, tasksDir, policy, view.profile)
 	if err != nil {
 		return nil, fmt.Errorf("scan task-board file roles: %w", err)
 	}
@@ -71,17 +71,17 @@ func lintCurrentBoard(root string, view currentBoardView) (*LintReport, error) {
 		}
 		return report, nil
 	}
-	live, err := findCardsInWithPolicy(root, tasksDir, true, &policy, view.skipReceipts, false)
+	live, err := findCardsInWithPolicy(root, tasksDir, true, &policy, view.profile.Selected(), false)
 	if err != nil {
 		return nil, fmt.Errorf("read live cards with file-role policy: %w", err)
 	}
-	all, err := findCardsInWithPolicy(root, tasksDir, false, &policy, view.skipReceipts, false)
+	all, err := findCardsInWithPolicy(root, tasksDir, false, &policy, view.profile.Selected(), false)
 	if err != nil {
 		return nil, fmt.Errorf("read cards with file-role policy: %w", err)
 	}
 	report := lintReport(root, live, all)
 	for i := range report.Dirs {
-		if policy.IsModule(report.Dirs[i].Name) || policy.Parked(report.Dirs[i].Name) {
+		if (view.profile.Selected() && report.Dirs[i].Name == "receipts") || policy.IsModule(report.Dirs[i].Name) || policy.Parked(report.Dirs[i].Name) {
 			report.Dirs[i].Kind = LintDirDeclared
 		}
 	}

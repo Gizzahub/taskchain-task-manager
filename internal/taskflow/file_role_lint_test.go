@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
+	"github.com/Gizzahub/taskchain-task-manager/internal/receiptpath"
 )
 
 func TestLintWithPolicyExcludesDeclaredGuidanceAndReportsUnknownFile(t *testing.T) {
@@ -201,14 +202,47 @@ func TestCurrentBoardIntakeUsesSelectedReceipts(t *testing.T) {
 	writeRoleFixture(t, root, "tasks/todo/001-card.md", "---\nid: TASK-1\ntitle: card\n---\n")
 	writeRoleFixture(t, root, "tasks/AGENTS.md", "---\nid: TASK-2\ntitle: guidance\n---\n")
 	writeRoleFixture(t, root, "tasks/receipts/TASK-1/002-review.md", "---\nid: TASK-3\ntitle: receipt\n---\n")
-	view := currentBoardView{dir: "tasks", policy: rolePolicy(t), skipReceipts: true}
+	view := currentBoardView{dir: "tasks", policy: rolePolicy(t), profile: receiptpath.Profile{Base: "section-9", Amendment: "section-11"}}
 	cards, err := readIntakeView(root, view)
 	if err != nil || len(cards) != 1 || cards[0].ID != "TASK-1" {
 		t.Fatalf("selected: %+v %v", cards, err)
 	}
-	view.skipReceipts = false
+	view.profile = receiptpath.Profile{}
 	cards, err = readIntakeView(root, view)
 	if err != nil || len(cards) != 2 {
 		t.Fatalf("unselected: %+v %v", cards, err)
+	}
+}
+
+func TestCurrentRoleReceiptStructure(t *testing.T) {
+	root := t.TempDir()
+	writeRoleFixture(t, root, "tasks/todo/001-card.md", "---\nid: TASK-1\ntitle: card\n---\n")
+	writeRoleFixture(t, root, "tasks/AGENTS.md", "short guidance\n")
+	writeRoleFixture(t, root, "tasks/receipts/TASK-1/review.md", "---\nid: TASK-2\ntitle: review\n---\n")
+	view := currentBoardView{dir: "tasks", policy: rolePolicy(t), profile: receiptpath.Profile{Base: "section-9", Amendment: "section-11"}}
+	report, err := lintCurrentBoard(root, view)
+	if err != nil || !report.Clean {
+		t.Fatalf("allowed receipt: %+v %v", report, err)
+	}
+	check, err := preflightCurrentBoard(root, PreflightOptions{}, view)
+	if err != nil || len(check.Lint.Structure) != 0 {
+		t.Fatalf("allowed receipt preflight: %+v %v", check, err)
+	}
+	view.profile.Base = "section-10"
+	report, err = lintCurrentBoard(root, view)
+	if err != nil || report.Clean || len(report.Structure) != 1 || report.Structure[0].Path != "tasks/receipts" {
+		t.Fatalf("forbidden receipt: %+v %v", report, err)
+	}
+	cards, err := readIntakeView(root, view)
+	if err != nil || len(cards) != 1 || cards[0].ID != "TASK-1" {
+		t.Fatalf("forbidden receipt read as card: %+v %v", cards, err)
+	}
+	view.profile.Base = "section-9"
+	if err := os.Symlink(filepath.Join(root, "tasks", "todo", "001-card.md"), filepath.Join(root, "tasks", "receipts", "TASK-1", "link.md")); err != nil {
+		t.Fatal(err)
+	}
+	report, err = lintCurrentBoard(root, view)
+	if err != nil || report.Clean || len(report.Structure) != 1 || !strings.Contains(report.Structure[0].Detail, "symlink") {
+		t.Fatalf("unsafe receipt: %+v %v", report, err)
 	}
 }

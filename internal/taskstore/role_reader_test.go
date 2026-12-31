@@ -160,3 +160,44 @@ func TestCurrentRoleRechecksIdentityAndNamespace(t *testing.T) {
 		t.Fatalf("reader initialized namespace: %v", err)
 	}
 }
+
+func TestCurrentRoleReceiptProjections(t *testing.T) {
+	for _, tc := range []struct {
+		base, rel string
+		valid     bool
+	}{
+		{"section-9", "receipts/TASK-1/review.md", true},
+		{"section-10", "receipts/TASK-1/review.md", false},
+		{"section-9", "todo/receipts/TASK-1/review.md", false},
+		{"section-9", "receipts/invalid/review.md", false},
+	} {
+		t.Run(tc.base+"/"+tc.rel, func(t *testing.T) {
+			dir := rolePubFixture(t, false)
+			raw, _, admit := rolePubSelectedRequest(t, dir, 5, tc.base, "section-11")
+			if _, err := rolePubApply(dir, raw, "", admit, nil); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, filepath.FromSlash(tc.rel))
+			if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("not a task card"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			before := boardBytes(t, dir)
+			entries, listErr := List(dir)
+			_, readyErr := Ready(dir)
+			_, queueErr := Queue(dir)
+			if tc.valid {
+				if len(entries) != 1 || entries[0].Card.ID != "TASK-1" || listErr != nil || readyErr != nil || queueErr != nil {
+					t.Fatalf("allowed receipts: %v %v %v %v", entries, listErr, readyErr, queueErr)
+				}
+			} else if len(entries) != 0 || listErr == nil || readyErr == nil || queueErr == nil {
+				t.Fatalf("invalid receipts: %v %v %v %v", entries, listErr, readyErr, queueErr)
+			}
+			if !reflect.DeepEqual(before, boardBytes(t, dir)) {
+				t.Fatal("changed receipts or board")
+			}
+		})
+	}
+}

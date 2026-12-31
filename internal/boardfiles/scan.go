@@ -16,6 +16,8 @@ import (
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardstate"
+	"github.com/Gizzahub/taskchain-task-manager/internal/cardid"
+	"github.com/Gizzahub/taskchain-task-manager/internal/receiptpath"
 )
 
 const (
@@ -42,6 +44,11 @@ type Result struct {
 // public signature aligned with callers that already resolve a repository;
 // tasksDir may be absolute or repository-relative.
 func Scan(root, tasksDir string, policy boardpolicy.Policy) (result Result, err error) {
+	return ScanWithProfile(root, tasksDir, policy, receiptpath.Profile{})
+}
+
+// ScanWithProfile binds receipt classification to the current role selection.
+func ScanWithProfile(root, tasksDir string, policy boardpolicy.Policy, profile receiptpath.Profile) (result Result, err error) {
 	if !policy.FileRolesEnabled() {
 		return Result{Enabled: false, Findings: []Finding{}}, nil
 	}
@@ -66,12 +73,18 @@ func Scan(root, tasksDir string, policy boardpolicy.Policy) (result Result, err 
 	if err != nil || !os.SameFile(info, opened) {
 		return Result{}, errors.New("tasks directory changed while opening")
 	}
-	return ScanRoot(r, policy)
+	return ScanRootWithProfile(r, policy, profile)
 }
 
 // ScanRoot scans a caller-owned pinned board handle. Writers call it under
 // their existing mutation lock; it never opens a second path-based board root.
 func ScanRoot(r *os.Root, policy boardpolicy.Policy) (Result, error) {
+	return ScanRootWithProfile(r, policy, receiptpath.Profile{})
+}
+
+// ScanRootWithProfile inspects receipts under the same no-follow walk as cards.
+// No receipt participates in a live projection, even on a forbidden path.
+func ScanRootWithProfile(r *os.Root, policy boardpolicy.Policy, profile receiptpath.Profile) (Result, error) {
 	if !policy.FileRolesEnabled() {
 		return Result{Enabled: false, Findings: []Finding{}}, nil
 	}
@@ -98,6 +111,34 @@ func ScanRoot(r *os.Root, policy boardpolicy.Policy) (Result, error) {
 		if !entry.Type().IsRegular() && !entry.IsDir() {
 			result.Findings = append(result.Findings, Finding{Path: rel, Detail: "special files are not permitted below an opted-in task board"})
 			return nil
+		}
+		if profile.Selected() {
+			applies, issue, err := receiptpath.InBoardReceiptFinding(profile, rel)
+			if err != nil {
+				return err
+			}
+			if applies || strings.HasPrefix(rel, "receipts/") {
+				switch {
+				case profile.Base == "section-10":
+					issue = "in-board receipts are forbidden"
+				case !applies || (rel != "receipts" && !strings.HasPrefix(rel, "receipts/")):
+					issue = "receipts must use a board-root card anchor"
+				case entry.IsDir():
+					issue = ""
+					if rel != "receipts" {
+						if _, err := cardid.Parse(strings.TrimPrefix(rel, "receipts/")); err != nil {
+							issue = "receipts directory is not a card id"
+						}
+					}
+				}
+				if issue != "" {
+					result.Findings = append(result.Findings, Finding{Path: rel, Detail: issue})
+					if entry.IsDir() {
+						return filepath.SkipDir
+					}
+				}
+				return nil
+			}
 		}
 		if entry.IsDir() {
 			if privateDir(rel, policy) || boardstate.IsDirectory(rel) {

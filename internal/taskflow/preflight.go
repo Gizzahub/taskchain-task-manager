@@ -134,7 +134,7 @@ func preflightCurrentBoard(root string, opts PreflightOptions, view currentBoard
 		report.Verdict = PreflightBlocked
 		return report, nil
 	}
-	cards, err := findCardsInWithPolicy(root, view.dir, true, &view.policy, view.skipReceipts, false)
+	cards, err := findCardsInWithPolicy(root, view.dir, true, &view.policy, view.profile.Selected(), false)
 	if err != nil {
 		return nil, err
 	}

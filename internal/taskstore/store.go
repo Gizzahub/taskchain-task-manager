@@ -16,6 +16,7 @@ import (
 	"github.com/Gizzahub/taskchain-task-manager/internal/card"
 	"github.com/Gizzahub/taskchain-task-manager/internal/cardpath"
 	"github.com/Gizzahub/taskchain-task-manager/internal/outputvocab"
+	"github.com/Gizzahub/taskchain-task-manager/internal/receiptpath"
 	"gopkg.in/yaml.v3"
 )
 
@@ -387,13 +388,18 @@ func listLockedWithPolicy(r *os.Root, skip string, policy boardpolicy.Policy) ([
 
 // Callers must validate the local reservation ledger under the same lock.
 func listLockedAfterIDValidation(r *os.Root, skip string, policy boardpolicy.Policy) ([]Entry, error) {
-	if err := validateRootLayoutWithPolicy(r, policy); err != nil {
+	return listForProfile(r, skip, policy, receiptpath.Profile{})
+}
+
+// A selected receipt profile requires a successful pinned structural scan.
+func listForProfile(r *os.Root, skip string, policy boardpolicy.Policy, profile receiptpath.Profile) ([]Entry, error) {
+	if err := validateRootLayoutForProfile(r, policy, profile); err != nil {
 		return nil, err
 	}
 	out := make([]Entry, 0)
 	ids := map[string]string{}
 	for _, dir := range policy.KnownDirs() {
-		if err := scanDirExceptWithPolicy(r, dir, &out, ids, skip, policy); err != nil {
+		if err := scanDirForProfile(r, dir, &out, ids, skip, policy, profile); err != nil {
 			return nil, err
 		}
 	}
@@ -552,6 +558,10 @@ func validateRootLayout(r *os.Root) error {
 }
 
 func validateRootLayoutWithPolicy(r *os.Root, policy boardpolicy.Policy) error {
+	return validateRootLayoutForProfile(r, policy, receiptpath.Profile{})
+}
+
+func validateRootLayoutForProfile(r *os.Root, policy boardpolicy.Policy, profile receiptpath.Profile) error {
 	entries, err := fs.ReadDir(r.FS(), ".")
 	if err != nil {
 		return fmt.Errorf("read task board root: %w", err)
@@ -565,6 +575,9 @@ func validateRootLayoutWithPolicy(r *os.Root, policy boardpolicy.Policy) error {
 			continue
 		}
 		if strings.HasPrefix(name, ".") || (!entry.IsDir() && cardpath.IsDocumentation(name)) || (entry.IsDir() && cardpath.IsExcludedDirectory(name)) {
+			continue
+		}
+		if entry.IsDir() && name == "receipts" && profile.Selected() && profile.Base == "section-9" {
 			continue
 		}
 		if entry.IsDir() {
@@ -602,6 +615,10 @@ func scanDirExcept(r *os.Root, dir string, out *[]Entry, ids map[string]string, 
 }
 
 func scanDirExceptWithPolicy(r *os.Root, dir string, out *[]Entry, ids map[string]string, skip string, policy boardpolicy.Policy) error {
+	return scanDirForProfile(r, dir, out, ids, skip, policy, receiptpath.Profile{})
+}
+
+func scanDirForProfile(r *os.Root, dir string, out *[]Entry, ids map[string]string, skip string, policy boardpolicy.Policy, profile receiptpath.Profile) error {
 	info, err := r.Lstat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -615,6 +632,9 @@ func scanDirExceptWithPolicy(r *os.Root, dir string, out *[]Entry, ids map[strin
 	return fs.WalkDir(r.FS(), dir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return fmt.Errorf("scan %s: %w", path, walkErr)
+		}
+		if d.IsDir() && d.Name() == "receipts" && profile.Selected() {
+			return fs.SkipDir
 		}
 		if path != dir && d.IsDir() && (strings.HasPrefix(d.Name(), ".") || cardpath.IsExcludedDirectory(d.Name())) {
 			return fs.SkipDir
