@@ -26,7 +26,8 @@ a card or grants permission to resume. See docs/work-view.md.
 
 const workSessionHelp = `Usage: taskchain-task-manager task work session [--json]
 
-Show items that need attention. Use --json for details.
+Show items that need attention. Each state lists up to three numeric TASK IDs.
++N counts items without a displayed ID. Use --json for details.
 This reads TASKS_DIR (default: tasks) in the current checkout.
 Confirm the project's board and revision before interpreting the summary.
 A tasks directory alone does not establish board adoption.

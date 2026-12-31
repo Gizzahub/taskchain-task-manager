@@ -71,6 +71,7 @@ func TestWorkViewSessionHelp(t *testing.T) {
 			"task work session [--json]",
 			"TASKS_DIR (default: tasks) in the current checkout",
 			"Confirm the project's board and revision",
+			"+N counts items without a displayed ID",
 			"A tasks directory alone does not establish board adoption",
 			"An empty result", "Open cards may still exist",
 			"task discover --tracker unknown --json",

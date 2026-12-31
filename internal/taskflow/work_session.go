@@ -158,6 +158,9 @@ func RenderSessionSummary(out io.Writer, rows []Work) error {
 			continue
 		}
 		label := fmt.Sprintf("%s=%d", state, count)
+		if omitted := count - len(ids); omitted > 0 {
+			ids = append(ids, fmt.Sprintf("+%d", omitted))
+		}
 		if len(ids) > 0 {
 			label += " [" + strings.Join(ids, ", ") + "]"
 		}

@@ -85,7 +85,22 @@ func TestWorkViewSessionSummary(t *testing.T) {
 	if err := RenderSessionSummary(&out, rows); err != nil {
 		t.Fatal(err)
 	}
-	if out.String() != "Task work: ready-to-resume=4 [TASK-002, TASK-003, TASK-004]; unknown=1 [TASK-009]; waiting=1\n" {
+	if out.String() != "Task work: ready-to-resume=4 [TASK-002, TASK-003, TASK-004, +1]; unknown=1 [TASK-009]; waiting=1 [+1]\n" {
+		t.Fatal(out.String())
+	}
+}
+
+func TestWorkViewSessionOmissions(t *testing.T) {
+	rows := []Work{{State: "blocked", ID: "bad] text"}}
+	for _, id := range []string{"TASK-001", "TASK-002", "TASK-003"} {
+		rows = append(rows, Work{ID: id, State: "blocked"}, Work{ID: id, State: "waiting"})
+	}
+	rows = append(rows, Work{State: "blocked", ID: "TASK-004"})
+	var out strings.Builder
+	if err := RenderSessionSummary(&out, rows); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "Task work: blocked=5 [TASK-001, TASK-002, TASK-003, +2]; waiting=3 [TASK-001, TASK-002, TASK-003]\n" {
 		t.Fatal(out.String())
 	}
 }
