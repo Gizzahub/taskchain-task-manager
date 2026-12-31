@@ -406,9 +406,23 @@ func RenderWork(w io.Writer, rows []Work, asJSON bool) error {
 		}{1, rows})
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Work (%d)\n", len(rows))
+	missing := 0
 	for _, row := range rows {
-		fmt.Fprintf(&b, "[%s] %s %s (%s)\n", row.State, row.ID, row.Title, row.Path)
+		if row.ID == "" {
+			missing++
+		}
+	}
+	fmt.Fprintf(&b, "Work (%d)", len(rows))
+	if missing > 0 {
+		fmt.Fprintf(&b, " [%d without ID]", missing)
+	}
+	b.WriteByte('\n')
+	for _, row := range rows {
+		id := row.ID
+		if id == "" {
+			id = "(no ID)"
+		}
+		fmt.Fprintf(&b, "[%s] %s %s (%s)\n", row.State, id, row.Title, row.Path)
 		for _, observation := range row.Observations {
 			fmt.Fprintf(&b, "  observation: %s %s %s (%s) reason=%s observed=%s expires=%s\n", observation.Request, observation.Profile, observation.Status, observation.Next, observation.Reason, observation.ObservedAt, observation.ExpiresAt)
 		}

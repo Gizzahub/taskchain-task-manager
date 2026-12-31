@@ -5,6 +5,10 @@
 그 아래에 유지한다. `task board --work`는 열린 작업 전체를 같은 기준으로
 보여준다. 두 보기 모두 재개 후보가 먼저 나온다.
 
+`Work (21) [1 without ID]`는 21행 중 한 행에 ID가 없다는 뜻이다.
+`(no ID)`가 붙은 행은 경로로 대조한다. JSON의 `id`는 빈 문자열로 유지된다.
+번호로 지정된 작업 수를 셀 때는 해당 ID와 일치하는 행만 센다.
+
 - 기존 `task board --json`은 원래의 열과 계획을 반환한다.
 - `task board --work --json`은 `outputVersion: 1`과 `work` 배열을 반환한다.
   각 항목에 `id`, `path`, `title`, 업무 단계 `phase`와 조회 결과 `state`가 있다.

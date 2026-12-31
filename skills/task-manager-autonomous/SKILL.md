@@ -45,7 +45,9 @@ the missing host decision. Ordinary goal planning grants no queue authority.
    plan and live cards. Before using a session summary, match its checkout
    and `TASKS_DIR` to the host's declared board and revision. If the summary
    shows `+N`, inspect `task work session --json` for the omitted items before
-   choosing work. If the host keeps
+   choosing work. When the board total differs from a requested set of IDs,
+   match the IDs and check rows without IDs by path before changing scope.
+   If the host keeps
    notes without a board, follow its workflow. For multiple boards respect the declared selectors
    and consistency limits of the [workspace skill](../task-manager-workspace/SKILL.md).
 2. Match existing runs by repository, task, target, owner and purpose. Keep

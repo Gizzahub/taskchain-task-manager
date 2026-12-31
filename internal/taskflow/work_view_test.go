@@ -201,3 +201,24 @@ func TestWorkViewReadLimit(t *testing.T) {
 		t.Fatalf("exact limit: %d %v", len(data), err)
 	}
 }
+
+func TestWorkViewMissingID(t *testing.T) {
+	rows := []Work{{State: "todo", ID: "TASK-001", Title: "first", Path: "a.md"}, {State: "todo", Title: "rollout", Path: "b.md"}}
+	var out strings.Builder
+	if err := RenderWork(&out, rows, false); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "Work (2) [1 without ID]\n[todo] TASK-001 first (a.md)\n[todo] (no ID) rollout (b.md)\n" {
+		t.Fatal(out.String())
+	}
+	out.Reset()
+	if err := RenderWork(&out, rows, true); err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Work []Work `json:"work"`
+	}
+	if err := json.Unmarshal([]byte(out.String()), &result); err != nil || len(result.Work) != 2 || result.Work[1].ID != "" || result.Work[1].Path != "b.md" {
+		t.Fatal(err, out.String())
+	}
+}
