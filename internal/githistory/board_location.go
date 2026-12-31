@@ -23,6 +23,38 @@ type BoardLocation struct {
 // LocateBoard returns nil only when no containing .git boundary exists. A bad
 // boundary is an error, never permission to fall back to independent allocation.
 func LocateBoard(ctx context.Context, dir string) (*BoardLocation, error) {
+	return locateBoard(ctx, dir, scanner.safe)
+}
+
+// LocateBoardMetadata resolves owner locations only. It grants no permission
+// to enumerate history or to allocate IDs. Runtime coordination also works in
+// shallow checkouts and with independently isolated Git configuration.
+func LocateBoardMetadata(ctx context.Context, dir string) (*BoardLocation, error) {
+	return locateBoard(ctx, dir, scanner.verifyMetadataRoot)
+}
+
+func (s scanner) verifyMetadataRoot(ctx context.Context) error {
+	// A redirected repository could hide the worktree's real external owner.
+	for _, key := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_EXEC_PATH"} {
+		if os.Getenv(key) != "" {
+			return fmt.Errorf("ambiguous Git metadata with %s override", key)
+		}
+	}
+	boundary, err := os.Lstat(filepath.Join(s.root, ".git"))
+	if err != nil || (!boundary.IsDir() && !boundary.Mode().IsRegular()) {
+		return errors.Join(err, errors.New("unsafe Git metadata boundary"))
+	}
+	root, err := s.run(ctx, "", "rev-parse", "--show-toplevel")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSuffix(string(root), "\n") != s.root {
+		return errors.New("runtime metadata belongs to another checkout")
+	}
+	return nil
+}
+
+func locateBoard(ctx context.Context, dir string, verify func(scanner, context.Context) error) (*BoardLocation, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	abs, err := filepath.Abs(dir)
@@ -69,7 +101,7 @@ func LocateBoard(ctx context.Context, dir string) (*BoardLocation, error) {
 			if err != nil {
 				return nil, err
 			}
-			if err := s.safe(ctx); err != nil {
+			if err := verify(s, ctx); err != nil {
 				return nil, err
 			}
 			common, _, err := s.commonDirectory(ctx)

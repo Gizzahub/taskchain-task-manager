@@ -55,7 +55,7 @@ func RejectExternal(loc *githistory.BoardLocation) error {
 // CheckUnboundWriter only denies access. A partial publication or unreadable
 // owner must never grant a runtime route.
 func CheckUnboundWriter(dir string) (err error) {
-	loc, err := githistory.LocateBoard(context.Background(), dir)
+	loc, err := githistory.LocateBoardMetadata(context.Background(), dir)
 	if err != nil {
 		return err
 	}
