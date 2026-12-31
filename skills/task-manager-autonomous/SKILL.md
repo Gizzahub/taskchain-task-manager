@@ -59,6 +59,10 @@ the missing host decision. Ordinary goal planning grants no queue authority.
    still valid under the required checks. If a wait is unchanged, retain its
    owner and resume condition without repeating the investigation or rewriting
    the same note.
+   For DVA, track only a confirmed request ID. Record a missing profile or
+   rejected submission as an unrun check. If lookup is denied, retain the ID
+   and mark the outcome unknown. A successful refresh can still show pending
+   CI. Check the observed state with `task board --work --json`.
 4. Reconcile interrupted operations before selecting any new delivery.
 
 | Observed state | Next action |

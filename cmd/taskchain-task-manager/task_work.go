@@ -14,14 +14,18 @@ const workHelp = `Usage: taskchain-task-manager task work <action>
   track-dva --card ID --request ID --profile PROFILE --head-ref REF --base-ref REF
             --owner OWNER --next ACTION [--replace OLD_REQUEST] [--mode blocking|non-blocking]
   session [--json]    Read attention items from the current checkout (see session --help)
-  refresh [--card ID]
-  forget --card ID --request ID
+  refresh [--mode blocking] [--card ID]
+  refresh --mode non-blocking [--card ID] [--request ID]
+  forget --card ID --request ID [--mode blocking|non-blocking]
 
 Track an existing DVA queue request on a doing or review card. Use full
-refs/heads/... or refs/remotes/... names. Refresh rechecks local refs and
-DVA evidence. A failed lookup retains the wait without a success observation.
-Forget removes only the specified local wait. No action submits CI, changes
-a card or grants permission to resume. See docs/work-view.md.
+refs/heads/... or refs/remotes/... names. The default mode is blocking.
+Refresh checks all matching local records in the selected mode. A completed
+refresh can still report pending CI. Inspect task board --work --json for
+the observed state. A failed lookup leaves the result unknown.
+Forget removes only the matching local record in the selected mode.
+No action submits CI, changes a card or grants permission to resume.
+See docs/work-view.md.
 `
 
 const workSessionHelp = `Usage: taskchain-task-manager task work session [--json]

@@ -149,6 +149,10 @@ waits:
 명시적인 호출이다. 큐 제출, 원격 Git 조회, 카드 이동, 자동 실행과 백그라운드
 예약은 수행하지 않는다. 기본 보드는 DVA가 설치되지 않은 환경에서도 읽을 수 있다.
 
+접수 전에 프로필이 없거나 제출이 거절되면 원인과 미실행 범위를 기록한다.
+접수 여부가 불분명하면 먼저 제공자 기록에서 요청 ID와 후보를 확인한다.
+조회가 거절된 경우에는 기존 ID를 보존하고 현재 결과를 미확인으로 표시한다.
+
 1. 호출자가 현재 후보와 대상의 전체 커밋을 고정해 접수한 뒤 반환된 요청 ID를
    `track-dva`에 전달한다. 저장소 루트에서 실행하고 후보와 대상에는 로컬 브랜치나
    원격 추적 브랜치의 전체 ref 이름을 준다. 원격 추적 브랜치는 호출자가 먼저
@@ -161,9 +165,11 @@ waits:
      --owner build-team --next "검사 결과와 통합 조건 검토"
    ```
 
-2. 관측을 저장하려면 호출자가 `taskchain-task-manager task work refresh`를
-   실행하면 기록된 모든 요청을 다시 조회한다. `--card TASK-012`로 범위를 줄일 수 있다.
-   이벤트의 결과는 입력으로 받지 않는다. `task board`는 마지막 관측만 읽는다.
+2. `taskchain-task-manager task work refresh`는 기본 모드의 모든 대기 기록을
+   다시 조회한다. `--card TASK-012`로 범위를 줄일 수 있다. `work refresh completed`는
+   갱신 성공을 뜻한다. 검사 상태는 `task board --work --json`에서 확인한다.
+   접수된 요청이 대기 또는 실행 중이면 차단 모드의 업무 `state`는 `waiting`이다.
+   비차단 모드에서는 `observations[].status`에 `pending`을 표시한다.
 3. 새 요청으로 바꿀 때는 등록 시 `--replace 이전요청ID`를 추가한다. 동일한 요청을
    다시 등록해도 카드 내용, 최초 후보와 대상이나 시도 번호를 초기화하지 않는다.
    대기 종료 후에는 `taskchain-task-manager task work forget --card TASK-012 --request 20260101T123456Z-0123abcd`로
@@ -197,9 +203,9 @@ waits:
 등록과 세션 조회는 비차단 관찰의 DVA 공급자를 호출하지 않는다.
 
 `task work refresh --mode non-blocking --card TASK-001 --request 20260101T123456Z-0123abcd`는
-지정 관찰의 최신 결과를 명시적으로 조회한다. `--request`를 생략하면 해당 업무의 관찰을
-모두 조회한다. `forget --mode non-blocking`은 지정된 업무·요청만 제거한다. 새 요청으로
-바꿀 때는 `track-dva --mode non-blocking --replace <이전 요청 ID>`를 사용한다.
+지정 관찰의 최신 결과를 명시적으로 조회한다. `--card`와 `--request`는 각각 생략할 수 있다.
+둘 다 생략하면 모든 비차단 관찰을 갱신한다. `forget --mode non-blocking`은 지정된
+업무·요청만 제거한다. 새 요청으로 바꿀 때는 `track-dva --mode non-blocking --replace <이전 요청 ID>`를 사용한다.
 조회 실패나 만료된 결과는 `unknown`이며 관찰 파일은 추적되지 않는 로컬
 `tasks/.ce/work-observations.yaml`이다. DVA 요청을 생성하거나 취소하지 않는다.
 

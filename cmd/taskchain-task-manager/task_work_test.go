@@ -59,6 +59,26 @@ func TestWorkViewCLI(t *testing.T) {
 	assertSameFiles(t, before, worktreeFiles(t))
 }
 
+func TestWorkViewDVAHelp(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, args := range [][]string{{"work", "--help"}, {"work", "refresh", "--help"}, {"work", "forget", "--help"}} {
+		code, out, diag := runTaskOut(t, args...)
+		if code != 0 || diag != "" {
+			t.Fatalf("%v: exit %d, stderr %q", args, code, diag)
+		}
+		for _, want := range []string{
+			"refresh [--mode blocking] [--card ID]",
+			"refresh --mode non-blocking [--card ID] [--request ID]",
+			"forget --card ID --request ID [--mode blocking|non-blocking]",
+			"default mode is blocking", "pending CI", "task board --work --json",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%v: missing %q in %q", args, want, out)
+			}
+		}
+	}
+}
+
 func TestWorkViewSessionHelp(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("TASKS_DIR", "../invalid")
