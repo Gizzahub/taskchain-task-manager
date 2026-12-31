@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/testgit"
 )
 
 // initGitRepo turns the test's working directory into a COMMITTED repository.
@@ -16,6 +18,7 @@ import (
 // fixture, not decoration.
 func initGitRepo(t *testing.T) {
 	t.Helper()
+	testgit.IsolateConfig(t)
 	for _, args := range [][]string{
 		{"init", "-q"},
 		{"config", "user.email", "test@example.invalid"},

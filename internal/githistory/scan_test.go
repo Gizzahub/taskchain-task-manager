@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/testgit"
 )
 
 func gitTest(t *testing.T, dir string, args ...string) string {
@@ -24,6 +26,7 @@ func gitTest(t *testing.T, dir string, args ...string) string {
 
 func historyRepo(t *testing.T) string {
 	t.Helper()
+	testgit.IsolateConfig(t)
 	dir := t.TempDir()
 	gitTest(t, dir, "init", "-b", "fixture")
 	gitTest(t, dir, "config", "commit.gpgsign", "false")
@@ -104,9 +107,13 @@ func TestScanEmptyAndRejectedSources(t *testing.T) {
 			t.Fatalf("invalid board %q accepted", board)
 		}
 	}
-	t.Setenv("GIT_DIR", filepath.Join(dir, ".git"))
-	if _, err := Scan(context.Background(), dir, "tasks"); err == nil || !strings.Contains(err.Error(), "GIT_DIR") {
-		t.Fatalf("override=%v", err)
+	for key, value := range map[string]string{"GIT_DIR": filepath.Join(dir, ".git"), "GIT_CONFIG_COUNT": "1"} {
+		t.Run(key, func(t *testing.T) {
+			t.Setenv(key, value)
+			if _, err := Scan(context.Background(), dir, "tasks"); err == nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("override=%v", err)
+			}
+		})
 	}
 }
 

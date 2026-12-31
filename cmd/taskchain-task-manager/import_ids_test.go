@@ -12,9 +12,11 @@ import (
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/githistory"
 	"github.com/Gizzahub/taskchain-task-manager/internal/taskstore"
+	"github.com/Gizzahub/taskchain-task-manager/internal/testgit"
 )
 
 func TestImportRealGitDeletedCard(t *testing.T) {
+	testgit.IsolateConfig(t)
 	repo := t.TempDir()
 	git := func(args ...string) string {
 		t.Helper()

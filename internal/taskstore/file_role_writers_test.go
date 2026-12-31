@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
+	"github.com/Gizzahub/taskchain-task-manager/internal/testgit"
 )
 
 // Synthetic authority setup exercises writers without enabling public activation.
@@ -450,7 +451,8 @@ func checkSharedWriterRoleRetry(t *testing.T, dir, peer, common string) {
 }
 
 func TestFileRoleLedgerWriters(t *testing.T) {
-	t.Parallel()
+	// The shared Git fixture uses process-wide environment isolation.
+	testgit.IsolateConfig(t)
 	for _, version := range []int{4, 5} {
 		for _, operation := range []string{"reserve", "init"} {
 			for _, scope := range []string{"local", "shared", "shared-policy"} {

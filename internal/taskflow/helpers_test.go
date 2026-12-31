@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/testgit"
 )
 
 // writeFileForTest creates parent directories as needed and writes content,
@@ -23,6 +25,7 @@ func writeFileForTest(root, rel string, content []byte) error {
 // with no commits aborts by design (the pinned scanner folds nothing).
 func gitInitForTest(t *testing.T, root string) {
 	t.Helper()
+	testgit.IsolateConfig(t)
 	run := func(args ...string) {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = root
