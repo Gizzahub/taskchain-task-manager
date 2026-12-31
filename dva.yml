@@ -27,6 +27,7 @@ ci:
         depends_on: [claims]
   commit: *focused
   integrate:
+    queue_required_policy: all
     admission: {mode: required, class: heavy, priority: interactive, wait_timeout: 5m}
     timeout: 45m
     steps:
