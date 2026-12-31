@@ -2,8 +2,13 @@
 
 This is the candidate coverage matrix for completed local Git boards with a
 v1 role, no modules, no remote claim lease and no shared, storage or bundle
-protocol. The same decisions apply to sections 9 and 10 with or without
-section 11. An explicit refusal in the bound support record always wins.
+protocol. Fresh writes require section 9 without section 11 and a policy
+without a manual zone. A parked zone cannot stand in for manual receipts.
+Section 10 requires engine state outside the board. The current owner files
+are inside it. Section 11 requires a verified outer runtime lease. Neither
+profile can authorize fresh writes here, even with an allow record.
+Exact recorded requests and release retain their separate identity checks.
+An explicit refusal in the bound support record always wins.
 
 | Route | Candidate operation |
 | --- | --- |

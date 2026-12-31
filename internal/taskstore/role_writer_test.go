@@ -12,14 +12,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 	rp "github.com/Gizzahub/taskchain-task-manager/internal/roleprotocol"
 )
 
 // Synthetic inputs exercise the complete decoder. They never leave the
 // temporary repository and do not certify the CLI or stand in for review.
-func writerFixtureSupport(t *testing.T, digest, refuse string) json.RawMessage {
+func writerFixtureSupport(t *testing.T, digest, profile, refuse string) json.RawMessage {
 	t.Helper()
-	profiles := []string{"section-10/none", "section-10/section-11", "section-9/none", "section-9/section-11"}
+	profiles := []string{profile}
 	allow := map[string]bool{"store.claim": true, "store.release": true, "store.create": true, "store.reserve-ids": true, "store.transition": true, "store.recover": true, "policy.upgrade": true, "policy.revise": true}
 	evidence := map[string][]byte{}
 	commit, tree := strings.Repeat("a", 40), strings.Repeat("b", 40)
@@ -66,7 +67,7 @@ func writerFixture(t *testing.T, digest, profile, refuse string) string {
 	t.Helper()
 	dir := rolePubFixture(t, false)
 	base, amendment, _ := strings.Cut(profile, "/")
-	raw, _, admit := rolePubFixtureRequest(t, dir, 5, base, amendment, writerFixtureSupport(t, digest, refuse))
+	raw, _, admit := rolePubFixtureRequest(t, dir, 5, base, amendment, writerFixtureSupport(t, digest, profile, refuse))
 	if _, err := rolePubApply(dir, raw, "", admit, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +127,31 @@ func TestRoleWriterCLI(t *testing.T) {
 	for _, profile := range []string{"section-9/none", "section-9/section-11", "section-10/none", "section-10/section-11"} {
 		t.Run(profile, func(t *testing.T) {
 			dir := writerFixture(t, digest, profile, "")
+			if profile != "section-9/none" {
+				reason := "runtime outer lease"
+				if profile == "section-10/none" {
+					reason = "out-of-board engine state"
+					if err := os.Mkdir(filepath.Join(dir, "todo", "evidence"), 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				before := boardBytes(t, dir)
+				for _, args := range [][]string{
+					{"import-ids", "--repo", filepath.Dir(dir), "--board", "tasks"},
+					{"reserve-ids", "--id", "TASK-8"},
+					{"create", "--title", "synthetic"},
+					{"claim", "--id", "TASK-1", "--owner", "writer", "--token", testToken},
+					{"transition", "--id", "TASK-1", "--owner", "writer", "--token", testToken, "--request-id", strings.Repeat("d", 32), "--from", "todo", "--to", "doing"},
+				} {
+					cmd := exec.Command(exe, append(args, "--dir", dir, "--json")...)
+					cmd.Dir = filepath.Dir(dir)
+					out, err := cmd.CombinedOutput()
+					if err == nil || !strings.Contains(string(out), reason) || !reflect.DeepEqual(before, boardBytes(t, dir)) {
+						t.Fatalf("%s profile refusal: %v %s", args[0], err, out)
+					}
+				}
+				return
+			}
 			run := func(input string, args ...string) {
 				t.Helper()
 				cmd := exec.Command(exe, append(args, "--dir", dir, "--json")...)
@@ -179,7 +205,7 @@ func TestRoleWriterRecovery(t *testing.T) {
 	digest := testImage(t)
 	for _, phase := range []string{"after-journal", "after-target", "after-source", "after-receipt"} {
 		t.Run(phase, func(t *testing.T) {
-			dir := writerFixture(t, digest, "section-9/section-11", "")
+			dir := writerFixture(t, digest, "section-9/none", "")
 			claim := ClaimRequest{ID: "TASK-1", Owner: "owner", Token: testToken}
 			if _, err := Claim(dir, claim); err != nil {
 				t.Fatal(err)
@@ -235,7 +261,7 @@ func TestRoleWriterRefusals(t *testing.T) {
 	req := TransitionRequest{ID: claim.ID, Owner: claim.Owner, Token: claim.Token, RequestID: strings.Repeat("f", 32), From: "todo", To: "doing"}
 	for _, route := range []string{"store.create", "store.claim", "store.release", "store.transition", "store.recover", "store.reserve-ids"} {
 		t.Run(route, func(t *testing.T) {
-			dir := writerFixture(t, digest, "section-10/none", route)
+			dir := writerFixture(t, digest, "section-9/none", route)
 			if route == "store.transition" || route == "store.recover" {
 				if _, err := Claim(dir, claim); err != nil {
 					t.Fatal(err)
@@ -272,7 +298,7 @@ func TestRoleWriterPartialCreate(t *testing.T) {
 }
 
 func TestRoleWriterRetainsOtherClaims(t *testing.T) {
-	dir := writerFixture(t, testImage(t), "section-10/section-11", "")
+	dir := writerFixture(t, testImage(t), "section-9/none", "")
 	if _, err := Create(dir, CreateRequest{Title: "second", ID: "TASK-2"}); err != nil {
 		t.Fatal(err)
 	}
@@ -293,5 +319,16 @@ func TestRoleWriterRetainsOtherClaims(t *testing.T) {
 		if _, err := Release(dir, req); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestRoleWriterRefusesParkedManualBeforeScan(t *testing.T) {
+	p, err := boardpolicy.NewV5(boardpolicy.Declaration{Modules: []string{}, Zones: []string{"manual"}}, []boardpolicy.FileRoleV5{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := roleWriter{currentRole: currentRole{policy: p, selector: rp.Selector{BaseProfile: "section-9", Amendment: "none"}}}
+	if err := w.checkStructure(); err == nil || !strings.Contains(err.Error(), "manual workflow") {
+		t.Fatalf("parked manual escaped admission: %v", err)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardfiles"
 	"github.com/Gizzahub/taskchain-task-manager/internal/outputvocab"
@@ -158,7 +159,22 @@ func (w *roleWriter) admission() ([]Entry, claimsLedger, error) {
 }
 
 func (w *roleWriter) checkStructure() error {
-	scan, err := boardfiles.ScanRootWithProfile(w.root, w.policy, w.profile())
+	// An artifact cannot supply the missing runtime lease, relocate in-board
+	// owners or turn a parked zone into a receipt-guarded manual workflow.
+	// Release and recorded requests deliberately do not re-enter admission.
+	profile := w.profile()
+	if profile.Selected() {
+		return errors.New("role writer unavailable: runtime outer lease required")
+	}
+	if profile.Base != "section-9" || profile.Amendment != "none" {
+		return errors.New("role writer unavailable: profile requires out-of-board engine state")
+	}
+	for _, zone := range w.policy.KnownDirs() {
+		if strings.EqualFold(zone, "manual") {
+			return errors.New("role writer unavailable: manual workflow requires receipt enforcement")
+		}
+	}
+	scan, err := boardfiles.ScanRootWithProfile(w.root, w.policy, profile)
 	if err != nil {
 		return err
 	}

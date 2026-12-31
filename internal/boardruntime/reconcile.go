@@ -14,6 +14,7 @@ import (
 	"github.com/Gizzahub/taskchain-task-manager/internal/cardid"
 	"github.com/Gizzahub/taskchain-task-manager/internal/taskflow"
 	"github.com/Gizzahub/taskchain-task-manager/internal/taskruntime"
+	"github.com/Gizzahub/taskchain-task-manager/internal/taskstore"
 )
 
 // ReconcileResult is the reconcile report. JSON is encoded even when the
@@ -55,8 +56,17 @@ func Reconcile(ctx context.Context, root, tasksDir string, dryRun bool) (Reconci
 		result.Cards = cards
 		return result, err
 	}
+	// Reconcile can explicitly target a board other than TASKS_DIR. Guard
+	// that board before acquiring runtime state and again under the lock.
+	board := filepath.Join(root, filepath.FromSlash(tasksDir))
+	if err := taskstore.CheckUnboundWriter(board); err != nil {
+		return result, err
+	}
 	var failures []error
 	err = svc.ProtectLock(ctx, func() error {
+		if err := taskstore.CheckUnboundWriter(board); err != nil {
+			return err
+		}
 		executions, receipts, err := svc.ReadLedger(ctx)
 		if err != nil {
 			return err
