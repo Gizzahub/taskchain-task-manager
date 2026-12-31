@@ -195,3 +195,20 @@ func TestFileRoleReadinessJSONAndMissingBoard(t *testing.T) {
 		})
 	}
 }
+
+func TestCurrentBoardIntakeUsesSelectedReceipts(t *testing.T) {
+	root := t.TempDir()
+	writeRoleFixture(t, root, "tasks/todo/001-card.md", "---\nid: TASK-1\ntitle: card\n---\n")
+	writeRoleFixture(t, root, "tasks/AGENTS.md", "---\nid: TASK-2\ntitle: guidance\n---\n")
+	writeRoleFixture(t, root, "tasks/receipts/TASK-1/002-review.md", "---\nid: TASK-3\ntitle: receipt\n---\n")
+	view := currentBoardView{dir: "tasks", policy: rolePolicy(t), skipReceipts: true}
+	cards, err := readIntakeView(root, view)
+	if err != nil || len(cards) != 1 || cards[0].ID != "TASK-1" {
+		t.Fatalf("selected: %+v %v", cards, err)
+	}
+	view.skipReceipts = false
+	cards, err = readIntakeView(root, view)
+	if err != nil || len(cards) != 2 {
+		t.Fatalf("unselected: %+v %v", cards, err)
+	}
+}

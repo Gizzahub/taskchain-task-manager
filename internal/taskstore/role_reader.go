@@ -1,0 +1,169 @@
+package taskstore
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
+	"github.com/Gizzahub/taskchain-task-manager/internal/githistory"
+	rp "github.com/Gizzahub/taskchain-task-manager/internal/roleprotocol"
+)
+
+// A completed view is derived solely from the pinned files. The adoption
+// describes a past cutover, not a fresh expiry, HEAD or claims requirement.
+type currentRole struct {
+	policy   boardpolicy.Policy
+	selector rp.Selector
+	source   rolePubSource
+	files    rolePubFiles
+}
+
+func readCompletedRole(r *os.Root, f rolePubFiles) (currentRole, error) {
+	var v currentRole
+	state, role, err := rolePubReadState(f.activation)
+	if err != nil {
+		return v, err
+	}
+	return currentRoleFromState(r, f, state, role)
+}
+
+func currentRoleFromState(r *os.Root, f rolePubFiles, state rolePubState, role rp.Role) (currentRole, error) {
+	var v currentRole
+	if state.Phase != "completed" || !bytes.Equal(state.Canonical, f.policy) {
+		return v, errors.New("role source is pending or missing its policy")
+	}
+	if err := verifyBoardHandle(r, state.Plan.Root); err != nil {
+		return v, err
+	}
+	location, err := githistory.LocateBoard(context.Background(), r.Name())
+	if err != nil {
+		return v, err
+	}
+	if location == nil || location.Repository != role.Adoption.Root || location.Board != role.Adoption.Board {
+		return v, errors.New("completed role belongs to another Git board")
+	}
+	journal, ids, err := rolePubReadOwners(state, role, f.journal, f.ids, false)
+	if err != nil {
+		return v, err
+	}
+	binding := role.History.Bindings[role.CurrentBindingDigest]
+	if binding.SelectionDigest == nil {
+		return v, errors.New("current role has no selection")
+	}
+	v.selector, err = rp.ParseSelector(role.History.Selections[*binding.SelectionDigest])
+	if err != nil {
+		return v, err
+	}
+	if !role.Support.Accepts(v.selector) {
+		return v, errors.New("unsupported current role selection")
+	}
+	v.policy, err = boardpolicy.Parse(f.policy)
+	if err != nil {
+		return v, err
+	}
+	v.files = f
+	v.source.tuple, err = role.SourceTuple(state.Authority)
+	if err != nil {
+		return v, err
+	}
+	v.source.history, v.source.records, v.source.reserved = role.History, journal.Records, ids.Reserved
+	return v, nil
+}
+
+// This header selects a decoder only. The complete receipt and current
+// owners must validate under the common and board locks before use.
+func hasRoleReceipt(r *os.Root) (bool, error) {
+	raw, err := boundedSnapshotFile(r, policyActivationFile, maxModuleActivationBytes)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var header struct {
+		Version int `json:"schemaVersion"`
+	}
+	if err := json.Unmarshal(raw, &header); err != nil {
+		return false, err
+	}
+	return header.Version == 4, nil
+}
+
+func verifyLocalReader(r *os.Root, shared *sharedSession) error {
+	if shared == nil || shared.root == nil || shared.state != nil {
+		return errors.New("current role requires a local Git board and existing owner namespace")
+	}
+	if err := shared.verifyBoardIdentity(r); err != nil {
+		return err
+	}
+	if _, err := loadSharedState(shared.root); !errors.Is(err, fs.ErrNotExist) {
+		return errors.Join(errors.New("current role cannot participate in shared state"), err)
+	}
+	// V1 cannot carry a bundle or storage protocol, even if a second owner
+	// file was placed on the board after cutover.
+	if err := checkStorageGate(r, transitionJournal{}); err != nil {
+		return err
+	}
+	return checkBundleGate(r, transitionJournal{})
+}
+
+func readLockedRole(r *os.Root, shared *sharedSession) (currentRole, error) {
+	if err := verifyLocalReader(r, shared); err != nil {
+		return currentRole{}, err
+	}
+	f, err := rolePubCapture(r)
+	if err != nil {
+		return currentRole{}, err
+	}
+	v, err := readCompletedRole(r, f)
+	if err != nil {
+		return currentRole{}, err
+	}
+	for _, rec := range v.source.records {
+		if rec.Kind == "pending" {
+			return currentRole{}, errors.New("pending transition requires retry or recovery")
+		}
+	}
+	return v, nil
+}
+
+func (v currentRole) verify(r *os.Root, shared *sharedSession) error {
+	if err := verifyLocalReader(r, shared); err != nil {
+		return err
+	}
+	after, err := rolePubCapture(r)
+	if err != nil {
+		return err
+	}
+	if !v.files.rolePubOriginal().Equal(after.rolePubOriginal()) {
+		return errors.New("role owners changed during read")
+	}
+	for name, info := range v.files.identity {
+		now := after.identity[name]
+		if now == nil || !os.SameFile(info, now) || info.Mode() != now.Mode() {
+			return errors.New("role owner identity changed during read")
+		}
+	}
+	return nil
+}
+
+// Each projection consumes the captured claims rather than reopening a
+// possibly different ledger. Absent and present-but-empty stay distinct.
+func (v currentRole) entries(r *os.Root) ([]Entry, claimsLedger, error) {
+	entries, err := listLockedAfterIDValidation(r, "", v.policy)
+	if err != nil {
+		return nil, claimsLedger{}, err
+	}
+	ledger := claimsLedger{SchemaVersion: 1, Records: []ClaimRecord{}}
+	if v.files.claims != nil {
+		ledger, err = decodeClaims(v.files.claims, entries)
+		if err != nil {
+			return nil, claimsLedger{}, err
+		}
+	}
+	return entries, ledger, nil
+}

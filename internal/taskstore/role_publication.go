@@ -189,10 +189,7 @@ func rolePubApply(dir string, transport []byte, resume string, admit rolePubAdmi
 		return "", errors.New("different role publication request")
 	}
 	if s.Phase == "completed" {
-		if !bytes.Equal(f.policy, s.Canonical) {
-			return "", errors.New("completed policy changed")
-		}
-		if _, _, err := rolePubReadOwners(s, role, f.journal, f.ids, false); err != nil {
+		if _, err := currentRoleFromState(r, f, s, role); err != nil {
 			return "", err
 		}
 		return s.Authority, nil

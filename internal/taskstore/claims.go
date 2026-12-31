@@ -202,6 +202,10 @@ func loadClaims(r *os.Root, entries []Entry) (claimsLedger, error) {
 	if err != nil {
 		return claimsLedger{}, fmt.Errorf("read claims ledger: %w", err)
 	}
+	return decodeClaims(raw, entries)
+}
+
+func decodeClaims(raw []byte, entries []Entry) (claimsLedger, error) {
 	if len(raw) > maxClaimsBytes {
 		return claimsLedger{}, errors.New("claims ledger exceeds 1 MiB")
 	}

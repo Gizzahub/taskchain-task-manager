@@ -73,6 +73,11 @@ func rolePubJSON(t *testing.T, v any) []byte {
 
 func rolePubRequest(t *testing.T, dir string, version int, profile string) ([]byte, string, rolePubAdmission) {
 	t.Helper()
+	return rolePubSelectedRequest(t, dir, version, profile, "none")
+}
+
+func rolePubSelectedRequest(t *testing.T, dir string, version int, profile, amendment string) ([]byte, string, rolePubAdmission) {
+	t.Helper()
 	r, err := openBoard(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +96,7 @@ func rolePubRequest(t *testing.T, dir string, version int, profile string) ([]by
 	if err != nil {
 		t.Fatal(err)
 	}
-	sel := rp.Selector{BaseProfile: profile, Amendment: "none"}
+	sel := rp.Selector{BaseProfile: profile, Amendment: amendment}
 	selection, err := sel.Canonical()
 	if err != nil {
 		t.Fatal(err)

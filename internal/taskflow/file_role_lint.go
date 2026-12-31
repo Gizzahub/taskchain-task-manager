@@ -27,11 +27,9 @@ func refuseDirectFileRoleWrite(root string) error {
 // authority-bound policy opted into schema 4. Older policy schemas retain the
 // exact legacy lint path and output.
 func LintActive(root string) (*LintReport, error) {
-	policy, err := ActiveBoardPolicy(root)
-	if err != nil {
-		return nil, err
-	}
-	return LintWithPolicy(root, policy)
+	return readCurrentBoard(root, func(view currentBoardView) (*LintReport, error) {
+		return lintCurrentBoard(root, view)
+	})
 }
 
 // LintWithPolicy runs the normal lint classification and, for an opted-in
@@ -46,6 +44,14 @@ func LintWithPolicy(root string, policy boardpolicy.Policy) (*LintReport, error)
 	tasksDir, err := ResolveTasksDir()
 	if err != nil {
 		return nil, err
+	}
+	return lintCurrentBoard(root, currentBoardView{dir: tasksDir, policy: policy})
+}
+
+func lintCurrentBoard(root string, view currentBoardView) (*LintReport, error) {
+	tasksDir, policy := view.dir, view.policy
+	if !policy.FileRolesEnabled() {
+		return Lint(root), nil
 	}
 	// Scan before opening candidate cards so a card-shaped symlink is reported
 	// as a structure violation rather than followed by the Markdown reader.
@@ -65,11 +71,11 @@ func LintWithPolicy(root string, policy boardpolicy.Policy) (*LintReport, error)
 		}
 		return report, nil
 	}
-	live, err := FindCardsWithPolicy(root, true, policy)
+	live, err := findCardsInWithPolicy(root, tasksDir, true, &policy, view.skipReceipts, false)
 	if err != nil {
 		return nil, fmt.Errorf("read live cards with file-role policy: %w", err)
 	}
-	all, err := FindCardsWithPolicy(root, false, policy)
+	all, err := findCardsInWithPolicy(root, tasksDir, false, &policy, view.skipReceipts, false)
 	if err != nil {
 		return nil, fmt.Errorf("read cards with file-role policy: %w", err)
 	}

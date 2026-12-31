@@ -14,10 +14,9 @@ import (
 
 const packagePath = "github.com/Gizzahub/taskchain-task-manager/internal/roleprotocol"
 
-// Keep the codec and the unpublished Store implementation unreachable from
-// live paths. Only the named private files and their regression suite may
-// import the codec. Other Store files cannot reference the unit, even by
-// assigning a function value instead of calling it directly.
+// Keep publication unreachable from live paths. The common reader may use
+// the pure decoder and validated owner views, never the mutation entry points.
+// Reject references as well as calls, including function values.
 func TestPackageIsInactive(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -57,7 +56,19 @@ func TestPackageIsInactive(t *testing.T) {
 		scanned++
 		if store {
 			switch d.Name() {
-			case "role_publication_test.go":
+			case "role_publication_test.go", "role_reader_test.go":
+				return nil
+			case "role_reader.go":
+				readOnly := map[string]bool{
+					"rolePubSource": true, "rolePubFiles": true, "rolePubCapture": true, "rolePubReadState": true,
+					"rolePubReadOwners": true, "rolePubState": true, "rolePubOriginal": true,
+				}
+				ast.Inspect(file, func(n ast.Node) bool {
+					if id, ok := n.(*ast.Ident); ok && strings.HasPrefix(id.Name, "rolePub") && !readOnly[id.Name] {
+						t.Errorf("%s references publication operation %s", path, id.Name)
+					}
+					return true
+				})
 				return nil
 			case "role_publication.go", "role_publication_source.go", "role_publication_state.go":
 				for _, decl := range file.Decls {

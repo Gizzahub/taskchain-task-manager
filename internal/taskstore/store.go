@@ -165,23 +165,11 @@ func Init(dir string) (err error) {
 }
 
 func List(dir string) (entries []Entry, err error) {
-	session, err := openBoardSession(dir)
+	view, err := readBoardProjection(dir, false)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, session.close()) }()
-	r := session.root
-	if err := rejectPendingTransitions(r); err != nil {
-		return nil, err
-	}
-	entries, err = listLocked(r)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := loadClaims(r, entries); err != nil {
-		return nil, err
-	}
-	return entries, nil
+	return view.entries, nil
 }
 
 func Create(dir string, req CreateRequest) (entry Entry, err error) {
@@ -418,64 +406,22 @@ func listLockedAfterIDValidation(r *os.Root, skip string, policy boardpolicy.Pol
 
 // Ready returns pending top-level todo cards whose canonical prerequisites are done.
 func Ready(dir string) (entries []Entry, err error) {
-	session, err := openBoardSession(dir)
+	view, err := readBoardProjection(dir, true)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { err = errors.Join(err, session.close()) }()
-	r := session.root
-	if err := rejectPendingTransitions(r); err != nil {
-		return nil, err
-	}
-	all, err := listLocked(r)
-	if err != nil {
-		return nil, err
-	}
-	ledger, err := loadClaims(r, all)
-	if err != nil {
-		return nil, err
-	}
-	policy, err := policyForBoard(r)
-	if err != nil {
-		return nil, err
-	}
-	return readyForBoard(r, all, ledger, policy)
+	return readyWithCompletion(view.entries, view.ledger, view.policy, view.completion), nil
 }
 
 // Queue returns a read-only projection of dependency-ready work plus active
 // P0 issue disposition candidates. It does not change claim or transition
 // eligibility.
 func Queue(dir string) (projection QueueProjection, err error) {
-	session, err := openBoardSession(dir)
+	view, err := readBoardProjection(dir, true)
 	if err != nil {
 		return QueueProjection{}, err
 	}
-	defer func() { err = errors.Join(err, session.close()) }()
-	r := session.root
-	if err := rejectPendingTransitions(r); err != nil {
-		return QueueProjection{}, err
-	}
-	all, err := listLocked(r)
-	if err != nil {
-		return QueueProjection{}, err
-	}
-	ledger, err := loadClaims(r, all)
-	if err != nil {
-		return QueueProjection{}, err
-	}
-	policy, err := policyForBoard(r)
-	if err != nil {
-		return QueueProjection{}, err
-	}
-	// Use one scheduling view for tasks, P0 issues and proposed decisions.
-	all, err = schedulingEntries(r, all)
-	if err != nil {
-		return QueueProjection{}, err
-	}
-	completion, err := completionForBoard(r, all, policy)
-	if err != nil {
-		return QueueProjection{}, err
-	}
+	all, ledger, policy, completion := view.entries, view.ledger, view.policy, view.completion
 	runnable := readyWithCompletion(all, ledger, policy, completion)
 	candidates := append([]Entry(nil), runnable...)
 	for _, entry := range all {

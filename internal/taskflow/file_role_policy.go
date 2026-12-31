@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
+	"github.com/Gizzahub/taskchain-task-manager/internal/receiptpath"
 	"github.com/Gizzahub/taskchain-task-manager/internal/taskstore"
 )
 
@@ -35,4 +36,35 @@ func activeBoardPolicyAt(root, tasksDir string) (boardpolicy.Policy, error) {
 		return boardpolicy.Policy{}, fmt.Errorf("read active task-board policy: %w", err)
 	}
 	return policy, nil
+}
+
+// Keep the selected board, receipt profile and policy together until all
+// reads finish. Never return partial findings after a failed owner recheck.
+type currentBoardView struct {
+	dir          string
+	policy       boardpolicy.Policy
+	skipReceipts bool
+}
+
+func readCurrentBoard[T any](root string, read func(currentBoardView) (T, error)) (T, error) {
+	var result, zero T
+	dir, err := ResolveTasksDir()
+	if err != nil {
+		return zero, err
+	}
+	board := filepath.Join(root, dir)
+	if _, err := os.Lstat(board); errors.Is(err, fs.ErrNotExist) {
+		return read(currentBoardView{dir: dir, policy: boardpolicy.Default()})
+	} else if err != nil {
+		return zero, fmt.Errorf("inspect task-board directory: %w", err)
+	}
+	err = taskstore.WithCurrentPolicy(board, func(policy boardpolicy.Policy, profile receiptpath.Profile) error {
+		var readErr error
+		result, readErr = read(currentBoardView{dir: dir, policy: policy, skipReceipts: profile.Selected()})
+		return readErr
+	})
+	if err != nil {
+		return zero, err
+	}
+	return result, nil
 }

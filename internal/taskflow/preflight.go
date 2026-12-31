@@ -108,18 +108,24 @@ func PreflightCheck(root string, opts PreflightOptions) *PreflightReport {
 // the CLI and gate entry point for an opted-in board; older boards retain
 // PreflightCheck's legacy discovery exactly.
 func PreflightCheckActive(root string, opts PreflightOptions) (*PreflightReport, error) {
-	policy, err := ActiveBoardPolicy(root)
-	if err != nil {
-		return nil, err
-	}
-	if !policy.FileRolesEnabled() {
-		return PreflightCheck(root, opts), nil
-	}
-	return preflightCheckWithPolicy(root, opts, policy)
+	return readCurrentBoard(root, func(view currentBoardView) (*PreflightReport, error) {
+		if !view.policy.FileRolesEnabled() {
+			return PreflightCheck(root, opts), nil
+		}
+		return preflightCurrentBoard(root, opts, view)
+	})
 }
 
 func preflightCheckWithPolicy(root string, opts PreflightOptions, policy boardpolicy.Policy) (*PreflightReport, error) {
-	lint, err := LintWithPolicy(root, policy)
+	dir, err := ResolveTasksDir()
+	if err != nil {
+		return nil, err
+	}
+	return preflightCurrentBoard(root, opts, currentBoardView{dir: dir, policy: policy})
+}
+
+func preflightCurrentBoard(root string, opts PreflightOptions, view currentBoardView) (*PreflightReport, error) {
+	lint, err := lintCurrentBoard(root, view)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +134,7 @@ func preflightCheckWithPolicy(root string, opts PreflightOptions, policy boardpo
 		report.Verdict = PreflightBlocked
 		return report, nil
 	}
-	cards, err := FindCardsWithPolicy(root, true, policy)
+	cards, err := findCardsInWithPolicy(root, view.dir, true, &view.policy, view.skipReceipts, false)
 	if err != nil {
 		return nil, err
 	}

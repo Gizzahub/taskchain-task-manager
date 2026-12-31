@@ -74,7 +74,12 @@ func InspectBoard(root, tracker, mode string) (Inspection, error) {
 	if !filepath.IsLocal(dir) || filepath.Clean(dir) == "." {
 		return r, fmt.Errorf("expected a board directory inside the repository")
 	}
-	cards, err := ReadIntakeCards(root)
+	if err := checkBoardDirectory(root, dir); err != nil {
+		return r, err
+	}
+	cards, err := readCurrentBoard(root, func(view currentBoardView) ([]*Card, error) {
+		return readIntakeView(root, view)
+	})
 	if err != nil {
 		return r, err
 	}

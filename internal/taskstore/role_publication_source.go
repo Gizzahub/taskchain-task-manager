@@ -1,7 +1,6 @@
 package taskstore
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -30,23 +29,8 @@ func rolePubLoadSource(r *os.Root, f rolePubFiles) (rolePubSource, error) {
 		return src, err
 	}
 	if header.Version == 4 {
-		s, role, err := rolePubReadState(f.activation)
-		if err != nil {
-			return src, err
-		}
-		if s.Phase != "completed" || !bytes.Equal(f.policy, s.Canonical) {
-			return src, errors.New("role source is pending or missing its policy")
-		}
-		if err := verifyBoardHandle(r, s.Plan.Root); err != nil {
-			return src, err
-		}
-		j, ids, err := rolePubReadOwners(s, role, f.journal, f.ids, false)
-		if err != nil {
-			return src, err
-		}
-		src.tuple, err = role.SourceTuple(s.Authority)
-		src.history, src.records, src.reserved = role.History, j.Records, ids.Reserved
-		return src, err
+		view, err := readCompletedRole(r, f)
+		return view.source, err
 	}
 	if header.Version != 1 && header.Version != 2 {
 		return src, errors.New("unsupported source activation")
