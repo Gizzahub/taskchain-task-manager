@@ -47,6 +47,9 @@ func Claim(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 	if err := validateClaimRequest(req); err != nil {
 		return ClaimRecord{}, err
 	}
+	if result, handled, err := tryRoleWriter(dir, "store.claim", func(w *roleWriter) (ClaimRecord, error) { return w.claim(req, false, false) }); handled || err != nil {
+		return result, err
+	}
 	session, err := openBoardSession(dir)
 	if err != nil {
 		return ClaimRecord{}, err
@@ -108,6 +111,9 @@ func Claim(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 func Release(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 	if err := validateClaimRequest(req); err != nil {
 		return ClaimRecord{}, err
+	}
+	if result, handled, err := tryRoleWriter(dir, "store.release", func(w *roleWriter) (ClaimRecord, error) { return w.claim(req, false, true) }); handled || err != nil {
+		return result, err
 	}
 	session, err := openBoardSession(dir)
 	if err != nil {

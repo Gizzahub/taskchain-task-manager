@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardstate"
+	"github.com/Gizzahub/taskchain-task-manager/internal/taskstore"
 )
 
 // Service answers the run commands for one checkout. root is that checkout's
@@ -90,4 +93,18 @@ func EnclosingRepository(dir string) string {
 		}
 		current = parent
 	}
+}
+
+// A runtime ledger mutation has no accepted file-role route. Check the
+// selected worktree before acquiring its first mutation lock. Once a
+// provider runs its outcome must still be recorded under the original lock.
+func (s *Service) writerStore(ctx context.Context) (stateStore, error) {
+	dir, err := boardstate.ResolveTasksDir()
+	if err != nil {
+		return stateStore{}, err
+	}
+	if err := taskstore.CheckUnboundWriter(filepath.Join(s.root, dir)); err != nil {
+		return stateStore{}, err
+	}
+	return s.store(ctx)
 }

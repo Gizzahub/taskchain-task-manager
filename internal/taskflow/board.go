@@ -16,27 +16,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TasksDir is the board root the task noun reads by default. TASKS_DIR
-// redirects the whole noun at another corpus directory.
-const TasksDir = "tasks"
+// TasksDir is the shared default for task commands and runtime writers.
+const TasksDir = boardstate.TasksDir
 
-// ResolveTasksDir reads TASKS_DIR from the environment, defaulting to
-// "tasks", and is the one place every task command asks the question, so an
-// invalid value is caught once rather than at each call site. An absolute
-// override is refused rather than passed through: joining an absolute second
-// argument onto the working directory silently names a directory nothing
-// populated, and every command would report an empty board instead of the
-// misconfiguration.
-func ResolveTasksDir() (string, error) {
-	tasksDir := os.Getenv("TASKS_DIR")
-	if tasksDir == "" {
-		return TasksDir, nil
-	}
-	if filepath.IsAbs(tasksDir) {
-		return "", fmt.Errorf("TASKS_DIR must be a directory name relative to the working directory, not an absolute path: %s", tasksDir)
-	}
-	return tasksDir, nil
-}
+func ResolveTasksDir() (string, error) { return boardstate.ResolveTasksDir() }
 
 // tasksDirName is the resolved spelling the engine's readers use. Commands
 // refuse an absolute override at dispatch; the fallback here only keeps a

@@ -100,6 +100,13 @@ func executeTransitionWithGuard(dir string, req TransitionRequest, recoverOnly b
 	if err := validateTransitionIdentity(req); err != nil {
 		return result, err
 	}
+	route := "store.transition"
+	if recoverOnly {
+		route = "store.recover"
+	}
+	if result, handled, err := tryRoleWriter(dir, route, func(w *roleWriter) (TransitionResult, error) { return w.transition(req, recoverOnly, step, guard) }); handled || err != nil {
+		return result, err
+	}
 	session, err := openBoardSession(dir)
 	if err != nil {
 		return result, err
@@ -110,6 +117,10 @@ func executeTransitionWithGuard(dir string, req TransitionRequest, recoverOnly b
 	if err != nil {
 		return result, err
 	}
+	return applyTransition(r, j, req, recoverOnly, step, guard, nil)
+}
+
+func applyTransition(r *os.Root, j transitionJournal, req TransitionRequest, recoverOnly bool, step func(string) error, guard *ReviewGuard, w *roleWriter) (result TransitionResult, err error) {
 	for _, rec := range j.Records {
 		if rec.Kind == "pending" && rec.RequestID != req.RequestID {
 			return result, errors.New("pending transition requires its original request")
@@ -128,42 +139,61 @@ func executeTransitionWithGuard(dir string, req TransitionRequest, recoverOnly b
 		if rec.Kind == "completed" {
 			return transitionResult(rec), nil
 		}
-		return finishTransition(r, j, rec, req, step)
+		return finishRecordedTransition(r, j, rec, req, step, w)
 	}
 	if recoverOnly {
 		return result, errors.New("matching transition not found; recover never starts a new operation")
 	}
-	policy, err := policyForJournal(r, j)
+	if w != nil {
+		if err := w.require("store.recover"); err != nil {
+			return result, err
+		}
+	}
+	policy, err := transitionWritePolicy(r, j, w)
 	if err != nil {
 		return result, err
 	}
 	if err := validateTransitionForPolicy(req, policy); err != nil {
 		return result, err
 	}
-	if err := admitBoardFiles(r, policy); err != nil {
-		return result, err
+	var entries []Entry
+	if w == nil {
+		if err := admitBoardFiles(r, policy); err != nil {
+			return result, err
+		}
+		entries, err = listLocked(r)
+	} else {
+		entries, _, err = w.admission()
 	}
-	entries, err := listLocked(r)
 	if err != nil {
 		return result, err
 	}
-	rec, err := prepareTransition(r, entries, req, policy, j.PolicyDigest, guard)
+	rec, err := prepareBoardTransition(r, entries, req, policy, j.PolicyDigest, guard, w)
 	if err != nil {
 		return result, err
 	}
 	j.Records = append(j.Records, rec)
+	if w != nil {
+		if err := w.saveJournal(j); err != nil {
+			return result, err
+		}
+		return finishRecordedTransition(r, j, rec, req, step, w)
+	}
 	if err := validateTransitionCapacity(j); err != nil {
 		return result, err
 	}
 	if err := publishTransitionJournal(r, j); err != nil {
 		return result, err
 	}
-	return finishTransition(r, j, rec, req, step)
+	return finishRecordedTransition(r, j, rec, req, step, w)
 }
 
 func ClaimResume(dir string, req ClaimRequest) (record ClaimRecord, err error) {
 	if err := validateClaimRequest(req); err != nil {
 		return ClaimRecord{}, err
+	}
+	if result, handled, err := tryRoleWriter(dir, "store.claim", func(w *roleWriter) (ClaimRecord, error) { return w.claim(req, true, false) }); handled || err != nil {
+		return result, err
 	}
 	session, err := openBoardSession(dir)
 	if err != nil {
@@ -247,7 +277,16 @@ func transitionResult(rec transitionRecord) TransitionResult {
 }
 
 func prepareTransition(r *os.Root, entries []Entry, req TransitionRequest, policy boardpolicy.Policy, digest string, guard *ReviewGuard) (transitionRecord, error) {
-	entries, err := schedulingEntries(r, entries)
+	return prepareBoardTransition(r, entries, req, policy, digest, guard, nil)
+}
+
+func prepareBoardTransition(r *os.Root, entries []Entry, req TransitionRequest, policy boardpolicy.Policy, digest string, guard *ReviewGuard, w *roleWriter) (transitionRecord, error) {
+	var err error
+	if w == nil {
+		entries, err = schedulingEntries(r, entries)
+	} else {
+		entries, err = localScheduling(entries)
+	}
 	if err != nil {
 		return transitionRecord{}, err
 	}
@@ -261,7 +300,12 @@ func prepareTransition(r *os.Root, entries []Entry, req TransitionRequest, polic
 	if entry.Card.ID == "" || entryZone(entry.Path, policy) != req.From {
 		return transitionRecord{}, errors.New("source card does not match transition")
 	}
-	completion, err := completionForBoard(r, entries, policy)
+	var completion completionIndex
+	if w == nil {
+		completion, err = completionForBoard(r, entries, policy)
+	} else {
+		completion, err = completionForJournal(entries, policy, nil, "", "", nil)
+	}
 	if err != nil {
 		return transitionRecord{}, err
 	}
@@ -278,7 +322,12 @@ func prepareTransition(r *os.Root, entries []Entry, req TransitionRequest, polic
 		}
 	}
 	var held *ClaimRecord
-	claims, err := loadClaims(r, entries)
+	var claims claimsLedger
+	if w == nil {
+		claims, err = loadClaims(r, entries)
+	} else {
+		_, claims, err = w.capturedLedger(entries)
+	}
 	if err != nil {
 		return transitionRecord{}, err
 	}

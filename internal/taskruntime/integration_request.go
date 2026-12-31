@@ -178,7 +178,7 @@ func (s *Service) CancelRequest(ctx context.Context, r integrationqueue.Request)
 	if r.State != integrationqueue.Cancelled {
 		return fmt.Errorf("request is not cancelled")
 	}
-	store, err := s.store(ctx)
+	store, err := s.writerStore(ctx)
 	if err != nil {
 		return err
 	}
@@ -315,7 +315,7 @@ func (s *Service) reconcileRequest(ctx context.Context, r integrationqueue.Reque
 		return integrationqueue.Outcome{State: integrationqueue.Running, Reason: reason, ExitCode: codeOrUnknown(code)}
 	}
 	b, e := newRequestBinding(r.Spec), requestExecution(r.Spec)
-	store, err := s.store(ctx)
+	store, err := s.writerStore(ctx)
 	if err != nil {
 		return unknown(err.Error(), 2)
 	}

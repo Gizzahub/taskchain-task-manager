@@ -23,7 +23,7 @@ func (s *Service) finish(ctx context.Context, task string, binding *requestBindi
 	defer func() { res.providerAttempted = providerAttempted }()
 	finishCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	store, err := s.store(ctx)
+	store, err := s.writerStore(ctx)
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "run ce task run-doctor"), 1
 	}

@@ -18,7 +18,7 @@ func (s *Service) Close(ctx context.Context, task, reason string) (res Response,
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "configure task runtime administrator policy"), 1
 	}
-	store, err := s.store(ctx)
+	store, err := s.writerStore(ctx)
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "run ce task run-doctor"), 1
 	}

@@ -16,7 +16,7 @@ func (s *Service) Recover(ctx context.Context, task string, claimDead ...bool) (
 	if task == "" {
 		return response(StatusBlocked, task, "task is required", "ce task run-recover <task>"), 1
 	}
-	store, err := s.store(ctx)
+	store, err := s.writerStore(ctx)
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "run ce task run-doctor"), 1
 	}

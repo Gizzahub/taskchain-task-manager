@@ -10,12 +10,24 @@ import (
 	"path"
 	"path/filepath"
 
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
 	"github.com/Gizzahub/taskchain-task-manager/internal/cardpath"
 	"github.com/Gizzahub/taskchain-task-manager/internal/outputvocab"
 )
 
 func finishTransition(r *os.Root, j transitionJournal, rec transitionRecord, req TransitionRequest, step func(string) error) (TransitionResult, error) {
-	if _, err := policyForJournal(r, j); err != nil {
+	return finishRecordedTransition(r, j, rec, req, step, nil)
+}
+
+func transitionWritePolicy(r *os.Root, j transitionJournal, w *roleWriter) (boardpolicy.Policy, error) {
+	if w != nil {
+		return w.policy, w.verifyOwners()
+	}
+	return policyForJournal(r, j)
+}
+
+func finishRecordedTransition(r *os.Root, j transitionJournal, rec transitionRecord, req TransitionRequest, step func(string) error, w *roleWriter) (TransitionResult, error) {
+	if _, err := transitionWritePolicy(r, j, w); err != nil {
 		return TransitionResult{}, err
 	}
 	if cardpath.IsDocumentation(filepath.Base(rec.Source)) {
@@ -41,11 +53,19 @@ func finishTransition(r *os.Root, j transitionJournal, rec transitionRecord, req
 	if targetExists {
 		skip = rec.Source
 	}
-	entries, err := listLockedExcept(r, skip)
-	if err != nil {
-		return TransitionResult{}, err
+	var claims claimsLedger
+	if w != nil {
+		_, claims, err = w.inventory(skip)
+		if err == nil {
+			err = w.verifyOwners()
+		}
+	} else {
+		entries, listErr := listLockedExcept(r, skip)
+		if listErr != nil {
+			return TransitionResult{}, listErr
+		}
+		claims, err = loadClaims(r, entries)
 	}
-	claims, err := loadClaims(r, entries)
 	if err != nil {
 		return TransitionResult{}, err
 	}
@@ -95,7 +115,7 @@ func finishTransition(r *os.Root, j transitionJournal, rec transitionRecord, req
 	}
 	// Recheck both files immediately before deleting the original. External
 	// editors do not honor the lock; changed bytes must never be discarded.
-	policy, err := policyForJournal(r, j)
+	policy, err := transitionWritePolicy(r, j, w)
 	if err != nil {
 		return TransitionResult{}, err
 	}
@@ -135,7 +155,12 @@ func finishTransition(r *os.Root, j transitionJournal, rec transitionRecord, req
 			j.Records[i].Patched = nil
 		}
 	}
-	if err := publishTransitionJournal(r, j); err != nil {
+	if w != nil {
+		err = w.saveJournal(j)
+	} else {
+		err = publishTransitionJournal(r, j)
+	}
+	if err != nil {
 		return TransitionResult{}, err
 	}
 	if step != nil {

@@ -280,6 +280,9 @@ func ReserveIDs(dir string, ids []string, adopt bool) (result ReservationResult,
 			return result, fmt.Errorf("invalid reservation ID %q", id)
 		}
 	}
+	if result, handled, err := tryRoleWriter(dir, "store.reserve-ids", func(w *roleWriter) (ReservationResult, error) { return w.reserveIDs(ids, adopt) }); handled || err != nil {
+		return result, err
+	}
 	shared, release, err := acquireShared(dir, false)
 	if err != nil {
 		return result, err
@@ -333,6 +336,10 @@ func ReserveIDs(dir string, ids []string, adopt bool) (result ReservationResult,
 	if err := publishIDs(r, ledger, initial); err != nil {
 		return result, err
 	}
+	return reservationSummary(ledger), nil
+}
+
+func reservationSummary(ledger idLedger) (result ReservationResult) {
 	result.ReservedCount = len(ledger.Reserved)
 	result.MaxIDs = map[string]string{}
 	for _, id := range ledger.Reserved {
@@ -344,7 +351,7 @@ func ReserveIDs(dir string, ids []string, adopt bool) (result ReservationResult,
 		}
 	}
 	result.MaxID = result.MaxIDs["TASK"]
-	return result, nil
+	return result
 }
 
 func validateOptionalIDs(r *os.Root) error {

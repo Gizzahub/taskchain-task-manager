@@ -186,6 +186,9 @@ func createWithStep(dir string, req CreateRequest, step func(string) error) (ent
 			return Entry{}, err
 		}
 	}
+	if result, handled, err := tryRoleWriter(dir, "store.create", func(w *roleWriter) (Entry, error) { return w.create(req, step) }); handled || err != nil {
+		return result, err
+	}
 	reservedID := ""
 	defer func() {
 		if err != nil && reservedID != "" {
@@ -396,6 +399,12 @@ func listForProfile(r *os.Root, skip string, policy boardpolicy.Policy, profile 
 	if err := validateRootLayoutForProfile(r, policy, profile); err != nil {
 		return nil, err
 	}
+	return listKnownZones(r, skip, policy, profile)
+}
+
+// Exact recovery and release still validate identities and paths in the
+// known zones, without re-admitting unrelated board structure.
+func listKnownZones(r *os.Root, skip string, policy boardpolicy.Policy, profile receiptpath.Profile) ([]Entry, error) {
 	out := make([]Entry, 0)
 	ids := map[string]string{}
 	for _, dir := range policy.KnownDirs() {

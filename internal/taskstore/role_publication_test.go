@@ -78,6 +78,11 @@ func rolePubRequest(t *testing.T, dir string, version int, profile string) ([]by
 
 func rolePubSelectedRequest(t *testing.T, dir string, version int, profile, amendment string) ([]byte, string, rolePubAdmission) {
 	t.Helper()
+	return rolePubFixtureRequest(t, dir, version, profile, amendment, nil)
+}
+
+func rolePubFixtureRequest(t *testing.T, dir string, version int, profile, amendment string, fixture json.RawMessage) ([]byte, string, rolePubAdmission) {
+	t.Helper()
 	r, err := openBoard(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -121,6 +126,9 @@ func rolePubSelectedRequest(t *testing.T, dir string, version int, profile, amen
 	}
 	if err := json.Unmarshal(raw, &vectors); err != nil {
 		t.Fatal(err)
+	}
+	if fixture != nil {
+		vectors.Support.Input = fixture
 	}
 	support, err := rp.ParseSupport(vectors.Support.Input)
 	if err != nil {

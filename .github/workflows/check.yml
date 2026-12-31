@@ -67,6 +67,17 @@ jobs:
           build_writer 89409694a810675e87a65dc14f86bdad47038f5e storage-v2
           build_writer e7aeee715259f4e5ad58298d3c32953c2c3cae39 storage-v3
           build_writer 2c7245a7a9bf47af3afbf0002f914f34f681590a storage-v4
+      - name: Pin the current role writer for CLI regressions
+        if: steps.prior.outputs.source_run == ''
+        shell: bash
+        run: |
+          GOWORK=off go build -trimpath -mod=readonly -o "$RUNNER_TEMP/role-writer" ./cmd/taskchain-task-manager
+          digest=$(sha256sum "$RUNNER_TEMP/role-writer" | cut -d " " -f 1)
+          tree=$(git rev-parse 'HEAD^{tree}')
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "TASKCHAIN_ROLE_SHA256=$digest" >> "$GITHUB_ENV"
+          echo "TASKCHAIN_ROLE_TREE=$tree" >> "$GITHUB_ENV"
+          echo "Role CLI candidate commit=$GITHUB_SHA tree=$tree sha256=$digest" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Run dva ci full
         if: steps.prior.outputs.source_run == ''
         id: full
@@ -83,6 +94,7 @@ jobs:
           TASKCHAIN_ARCHIVE_LEGACY_BINARY: ${{ runner.temp }}/storage-v2
           TASKCHAIN_ARCHIVE_V3_BINARY: ${{ runner.temp }}/storage-v3
           TASKCHAIN_ARCHIVE_V4_BINARY: ${{ runner.temp }}/storage-v4
+          TASKCHAIN_ROLE_BINARY: ${{ runner.temp }}/role-writer
           TASKCHAIN_TEST_REPORT: ${{ runner.temp }}/go-tests.jsonl
         run: dva ci full
       - name: Upload Go test results

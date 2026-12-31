@@ -18,7 +18,7 @@ func (s *Service) Discard(ctx context.Context, task, reason, takeOverFrom string
 	if task == "" || reason == "" {
 		return response(StatusBlocked, task, "task and non-empty discard reason are required", "ce task run-discard <task> --reason R"), 1
 	}
-	store, err := s.store(ctx)
+	store, err := s.writerStore(ctx)
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "run ce task run-doctor"), 1
 	}

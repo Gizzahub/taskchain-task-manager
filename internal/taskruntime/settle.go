@@ -15,7 +15,7 @@ func (s *Service) Settle(ctx context.Context, task string) (res Response, code i
 	if task == "" {
 		return response(StatusBlocked, task, "task is required", "ce task run-settle <task>"), 1
 	}
-	store, err := s.store(ctx)
+	store, err := s.writerStore(ctx)
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "run ce task run-doctor"), 1
 	}

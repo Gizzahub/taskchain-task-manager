@@ -20,6 +20,9 @@ import (
 type currentRole struct {
 	policy   boardpolicy.Policy
 	selector rp.Selector
+	role     rp.Role
+	journal  rolePubJournal
+	ids      rolePubIDs
 	source   rolePubSource
 	files    rolePubFiles
 }
@@ -67,6 +70,7 @@ func currentRoleFromState(r *os.Root, f rolePubFiles, state rolePubState, role r
 	if err != nil {
 		return v, err
 	}
+	v.role, v.journal, v.ids = role, journal, ids
 	v.files = f
 	v.source.tuple, err = role.SourceTuple(state.Authority)
 	if err != nil {
@@ -79,25 +83,37 @@ func currentRoleFromState(r *os.Root, f rolePubFiles, state rolePubState, role r
 // This header selects a decoder only. The complete receipt and current
 // owners must validate under the common and board locks before use.
 func hasRoleReceipt(r *os.Root) (bool, error) {
-	raw, err := boundedSnapshotFile(r, policyActivationFile, maxModuleActivationBytes)
+	version, err := ownerVersion(r, policyActivationFile, maxModuleActivationBytes)
+	return version == 4, err
+}
+
+func ownerVersion(r *os.Root, name string, limit int) (int, error) {
+	raw, err := boundedSnapshotFile(r, name, limit)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return 0, nil
 	}
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	var header struct {
 		Version int `json:"schemaVersion"`
 	}
 	if err := json.Unmarshal(raw, &header); err != nil {
-		return false, err
+		return 0, err
 	}
-	return header.Version == 4, nil
+	return header.Version, nil
 }
 
 func verifyLocalReader(r *os.Root, shared *sharedSession) error {
 	if shared == nil || shared.root == nil || shared.state != nil {
 		return errors.New("current role requires a local Git board and existing owner namespace")
+	}
+	loc, err := githistory.LocateBoard(context.Background(), r.Name())
+	if err != nil {
+		return err
+	}
+	if loc == nil || loc.Repository != shared.location.Repository || loc.Board != shared.location.Board || loc.CommonDirectory != shared.location.CommonDirectory || loc.NamespaceKey != shared.location.NamespaceKey {
+		return errors.New("role owner location changed")
 	}
 	if err := shared.verifyBoardIdentity(r); err != nil {
 		return err
@@ -113,7 +129,7 @@ func verifyLocalReader(r *os.Root, shared *sharedSession) error {
 	return checkBundleGate(r, transitionJournal{})
 }
 
-func readLockedRole(r *os.Root, shared *sharedSession) (currentRole, error) {
+func readBoundOwners(r *os.Root, shared *sharedSession) (currentRole, error) {
 	if err := verifyLocalReader(r, shared); err != nil {
 		return currentRole{}, err
 	}
@@ -121,7 +137,11 @@ func readLockedRole(r *os.Root, shared *sharedSession) (currentRole, error) {
 	if err != nil {
 		return currentRole{}, err
 	}
-	v, err := readCompletedRole(r, f)
+	return readCompletedRole(r, f)
+}
+
+func readLockedRole(r *os.Root, shared *sharedSession) (currentRole, error) {
+	v, err := readBoundOwners(r, shared)
 	if err != nil {
 		return currentRole{}, err
 	}
@@ -175,6 +195,11 @@ func (v currentRole) entries(r *os.Root) ([]Entry, claimsLedger, error) {
 	if err != nil {
 		return nil, claimsLedger{}, err
 	}
+	return v.capturedLedger(entries)
+}
+
+func (v currentRole) capturedLedger(entries []Entry) ([]Entry, claimsLedger, error) {
+	var err error
 	ledger := claimsLedger{SchemaVersion: 1, Records: []ClaimRecord{}}
 	if v.files.claims != nil {
 		ledger, err = decodeClaims(v.files.claims, entries)

@@ -214,6 +214,12 @@ func optionalPolicyHash(raw []byte) string {
 }
 
 func publishPolicyActivationFile(r *os.Root, name string, raw []byte, initial bool) error {
+	return publishOwnerFile(r, name, raw, initial, nil)
+}
+
+// Callers changing a completed role recheck the pinned owners after staging
+// and before the directory entry changes. Legacy publication retains its CAS.
+func publishOwnerFile(r *os.Root, name string, raw []byte, initial bool, check func() error) error {
 	staged, err := stage(r, raw)
 	if err != nil {
 		return err
@@ -238,6 +244,11 @@ func publishPolicyActivationFile(r *os.Root, name string, raw []byte, initial bo
 			return errors.Join(err, r.Remove(staged))
 		}
 		if err := errors.Join(file.Sync(), file.Close()); err != nil {
+			return errors.Join(err, r.Remove(staged))
+		}
+	}
+	if check != nil {
+		if err := check(); err != nil {
 			return errors.Join(err, r.Remove(staged))
 		}
 	}

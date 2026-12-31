@@ -56,11 +56,11 @@ func TestPackageIsInactive(t *testing.T) {
 		scanned++
 		if store {
 			switch d.Name() {
-			case "role_publication_test.go", "role_reader_test.go":
+			case "role_publication_test.go", "role_reader_test.go", "role_writer_test.go":
 				return nil
-			case "role_reader.go":
+			case "role_reader.go", "role_writer.go":
 				readOnly := map[string]bool{
-					"rolePubSource": true, "rolePubFiles": true, "rolePubCapture": true, "rolePubReadState": true,
+					"rolePubIDs": true, "rolePubJournal": true, "rolePubRecord": true, "rolePubProjection": true, "rolePubSource": true, "rolePubFiles": true, "rolePubCapture": true, "rolePubReadState": true,
 					"rolePubReadOwners": true, "rolePubState": true, "rolePubOriginal": true,
 				}
 				ast.Inspect(file, func(n ast.Node) bool {

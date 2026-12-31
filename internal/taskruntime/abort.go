@@ -14,7 +14,7 @@ func (s *Service) Abort(ctx context.Context, task, reason string) (res Response,
 	if task == "" {
 		return response(StatusBlocked, task, "task is required", "ce task run-abort <task>"), 1
 	}
-	store, err := s.store(ctx)
+	store, err := s.writerStore(ctx)
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "run ce task run-doctor"), 1
 	}

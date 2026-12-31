@@ -65,7 +65,7 @@ func (s *Service) Start(ctx context.Context, task, kind string, resume bool, pur
 	if refused != nil {
 		return *refused
 	}
-	store, err := s.store(ctx)
+	store, err := s.writerStore(ctx)
 	if err != nil {
 		return response(StatusBlocked, task, err.Error(), "run ce task run-doctor")
 	}
