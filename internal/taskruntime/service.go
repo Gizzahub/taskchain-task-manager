@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardstate"
-	"github.com/Gizzahub/taskchain-task-manager/internal/taskstore"
 )
 
 // Service answers the run commands for one checkout. root is that checkout's
@@ -103,7 +102,7 @@ func (s *Service) writerStore(ctx context.Context) (stateStore, error) {
 	if err != nil {
 		return stateStore{}, err
 	}
-	if err := taskstore.CheckUnboundWriter(filepath.Join(s.root, dir)); err != nil {
+	if err := boardstate.CheckUnboundWriter(filepath.Join(s.root, dir)); err != nil {
 		return stateStore{}, err
 	}
 	return s.store(ctx)

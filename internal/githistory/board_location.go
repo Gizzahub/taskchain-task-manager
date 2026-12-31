@@ -15,6 +15,7 @@ import (
 type BoardLocation struct {
 	Repository      string
 	CommonDirectory string
+	GitDirectory    string
 	Board           string
 	NamespaceKey    string
 }
@@ -78,7 +79,11 @@ func LocateBoard(ctx context.Context, dir string) (*BoardLocation, error) {
 			if err := s.validateBoardParents(); err != nil {
 				return nil, err
 			}
-			return &BoardLocation{Repository: s.root, CommonDirectory: common, Board: board, NamespaceKey: fmt.Sprintf("%x", sha256.Sum256([]byte(board)))}, nil
+			local, _, err := s.metadataDirectory(ctx, "--absolute-git-dir")
+			if err != nil {
+				return nil, err
+			}
+			return &BoardLocation{GitDirectory: local, Repository: s.root, CommonDirectory: common, Board: board, NamespaceKey: fmt.Sprintf("%x", sha256.Sum256([]byte(board)))}, nil
 		}
 		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrInvalid) {
 			return nil, err

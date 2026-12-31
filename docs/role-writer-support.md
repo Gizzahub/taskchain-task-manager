@@ -2,12 +2,23 @@
 
 This is the candidate coverage matrix for completed local Git boards with a
 v1 role, no modules, no remote claim lease and no shared, storage or bundle
-protocol. Fresh writes require section 9 without section 11 and a policy
-without a manual zone. A parked zone cannot stand in for manual receipts.
-Section 10 requires engine state outside the board. The current owner files
-are inside it. Section 11 requires a verified outer runtime lease. Neither
-profile can authorize fresh writes here, even with an allow record.
-Exact recorded requests and release retain their separate identity checks.
+protocol. The four profile combinations have the following preconditions.
+
+- Section 9 keeps its owners in the board. Section 10 requires an already
+  provisioned owner set under the worktree's absolute Git directory at
+  `taskchain-task-manager/boards/<namespace-key>`. The key is the existing
+  SHA-256 of the slash-relative board path. A partial set, two owner roots
+  or an old board lock blocks writes. Card staging uses the external root
+  and hard links require the same filesystem. Never move or remove the
+  directory by hand. Removing the whole directory loses the routing signal.
+- Section 11 acquires the common runtime mutation lock before namespace
+  and board locks. The lease checks the worktree, activation and lock
+  identity again before publication. Fresh writes require a drained
+  runtime. Release and recorded recovery retain their own identity checks.
+- A parked zone cannot stand in for manual receipts. Fresh writes with
+  a manual zone remain unavailable. No command migrates existing boards
+  or publishes an external adoption in this candidate.
+
 An explicit refusal in the bound support record always wins.
 
 | Route | Candidate operation |

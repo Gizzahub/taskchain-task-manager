@@ -1,8 +1,11 @@
 package taskstore
 
 import (
+	"context"
 	"errors"
-	"io/fs"
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardstate"
+	"github.com/Gizzahub/taskchain-task-manager/internal/githistory"
+	"github.com/Gizzahub/taskchain-task-manager/internal/taskruntime"
 	"os"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardpolicy"
@@ -60,7 +63,7 @@ func WithCurrentPolicy(dir string, consume func(boardpolicy.Policy, receiptpath.
 // A header is only a dispatch hint. Both the legacy and role branches must
 // independently verify authority. Never fall back after a role read fails.
 func withCurrentRole(dir string, consume func(*os.Root, currentRole) error) (handled bool, err error) {
-	return withBoundOwners(dir, func(r *os.Root, shared *sharedSession) error {
+	return withBoundOwners(dir, "", func(r *os.Root, shared *sharedSession) error {
 		view, err := readLockedRole(r, shared)
 		if err != nil {
 			return err
@@ -74,20 +77,40 @@ func withCurrentRole(dir string, consume func(*os.Root, currentRole) error) (han
 
 type boundOperation func(*os.Root, *sharedSession) error
 
-func withBoundOwners(dir string, consume boundOperation) (handled bool, err error) {
+func withBoundOwners(dir, route string, consume boundOperation) (handled bool, err error) {
 	r, err := openBoard(dir)
 	if err != nil {
 		return false, err
 	}
 	defer func() { err = errors.Join(err, r.Close()) }()
-	bound, err := hasRoleReceipt(r)
-	if err != nil || !bound {
+	loc, err := githistory.LocateBoard(context.Background(), dir)
+	if err != nil {
 		return false, err
 	}
-	return true, withRoleLease(dir, r, consume)
+	external, err := boardstate.External(loc)
+	if err != nil {
+		return true, err
+	}
+	owners := r
+	if external != nil {
+		defer func() { err = errors.Join(err, external.Close()) }()
+		owners = external
+	} else if bound, err := hasRoleReceipt(r); err != nil || !bound {
+		return false, err
+	}
+	if loc == nil {
+		return true, errors.New("role operation requires Git")
+	}
+	locked := func(outer *taskruntime.BoardLease) error {
+		return withRoleLease(dir, r, owners, outer, consume)
+	}
+	if route != "" {
+		return true, withWriterLease(r, owners, *loc, route, locked)
+	}
+	return true, locked(nil)
 }
 
-func withRoleLease(dir string, r *os.Root, consume boundOperation) (err error) {
+func withRoleLease(dir string, r, owners *os.Root, outer *taskruntime.BoardLease, consume boundOperation) (err error) {
 	// A reader cannot bootstrap the common namespace. Only transient locks
 	// in the two already present owner directories may be acquired.
 	shared, closeShared, err := openSharedReadOnly(dir)
@@ -98,16 +121,20 @@ func withRoleLease(dir string, r *os.Root, consume boundOperation) (err error) {
 	if shared == nil || shared.root == nil || shared.state != nil {
 		return errors.New("role operation needs an existing local Git namespace")
 	}
-	release, err := lock(shared.root)
+	shared.namespaceLock, err = lockRoleRoot(shared.root)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, release()) }()
-	unlock, err := lock(r)
+	defer func() { err = errors.Join(err, shared.namespaceLock.close()) }()
+	shared.owners, shared.outer = owners, outer
+	if err := verifyOwnerRoot(r, shared); err != nil {
+		return err
+	}
+	shared.ownerLock, err = lockRoleRoot(owners)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, unlock()) }()
+	defer func() { err = errors.Join(err, shared.ownerLock.close()) }()
 	return consume(r, shared)
 }
 
@@ -175,28 +202,4 @@ func readBoardProjection(dir string, schedule bool) (v boardProjection, err erro
 // CheckUnboundWriter is a negative gate for runtime operations that cannot
 // consume a completed role. It grants no Store authority. Missing legacy
 // boards have no owner. A partial role publication must still refuse.
-func CheckUnboundWriter(dir string) (err error) {
-	r, err := openBoard(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, r.Close()) }()
-	for _, owner := range []struct {
-		name           string
-		limit, version int
-	}{
-		{policyActivationFile, maxModuleActivationBytes, 4}, {idsFile, maxIDsBytes, 5}, {transitionsFile, maxTransitionBytes, 5},
-	} {
-		version, err := ownerVersion(r, owner.name, owner.limit)
-		if err != nil {
-			return err
-		}
-		if version >= owner.version {
-			return errors.New("runtime writer unavailable on a role board")
-		}
-	}
-	return nil
-}
+func CheckUnboundWriter(dir string) error { return boardstate.CheckUnboundWriter(dir) }

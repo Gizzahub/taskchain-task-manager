@@ -10,14 +10,19 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/Gizzahub/taskchain-task-manager/internal/boardstate"
 	"github.com/Gizzahub/taskchain-task-manager/internal/githistory"
+	"github.com/Gizzahub/taskchain-task-manager/internal/taskruntime"
 )
 
 type sharedSession struct {
-	location   *githistory.BoardLocation
-	root       *os.Root
-	state      *sharedState
-	commonInfo fs.FileInfo
+	location                 *githistory.BoardLocation
+	root                     *os.Root
+	state                    *sharedState
+	commonInfo               fs.FileInfo
+	owners                   *os.Root
+	outer                    *taskruntime.BoardLease
+	namespaceLock, ownerLock *roleLock
 }
 
 // Every board operation takes this lock before a board lock, even before
@@ -118,6 +123,9 @@ func acquireSharedOwnerRejoinOptions(dir string, allowInitializing, allowPending
 			err = errors.Join(err, release())
 		}
 	}()
+	if err := boardstate.RejectExternal(location); err != nil {
+		return nil, release, err
+	}
 	session = &sharedSession{location: location, root: r, commonInfo: commonInfo}
 	state, err := loadSharedState(r)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -338,6 +346,11 @@ func (s *sharedSession) verify() error {
 }
 
 func (s *sharedSession) verifyBoard(r *os.Root) error {
+	if s != nil {
+		if err := boardstate.RejectExternal(s.location); err != nil {
+			return err
+		}
+	}
 	j, err := loadTransitions(r)
 	if err != nil {
 		return err

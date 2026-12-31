@@ -85,6 +85,22 @@ func ScanRoot(r *os.Root, policy boardpolicy.Policy) (Result, error) {
 // ScanRootWithProfile inspects receipts under the same no-follow walk as cards.
 // No receipt participates in a live projection, even on a forbidden path.
 func ScanRootWithProfile(r *os.Root, policy boardpolicy.Policy, profile receiptpath.Profile) (Result, error) {
+	return scanPinnedRoot(r, policy, profile, false)
+}
+
+// ScanRoleRoot never treats an engine directory or evidence subtree as
+// private on an external-state board. Reject before traversal can prune it.
+func ScanRoleRoot(r *os.Root, policy boardpolicy.Policy, profile receiptpath.Profile) (Result, error) {
+	external := profile.Base == "section-10"
+	if external {
+		if err := ValidateCardsOnlyPolicy(policy); err != nil {
+			return Result{}, err
+		}
+	}
+	return scanPinnedRoot(r, policy, profile, external)
+}
+
+func scanPinnedRoot(r *os.Root, policy boardpolicy.Policy, profile receiptpath.Profile, external bool) (Result, error) {
 	if !policy.FileRolesEnabled() {
 		return Result{Enabled: false, Findings: []Finding{}}, nil
 	}
@@ -101,6 +117,17 @@ func ScanRootWithProfile(r *os.Root, policy boardpolicy.Policy, profile receiptp
 			return nil
 		}
 		seen[rel] = true
+		if external {
+			base := entry.Name()
+			switch {
+			case rel == "README.md" && entry.Type().IsRegular() && !policy.HasFileRole(rel):
+				return nil
+			case rel == "README.md" && entry.Type().IsRegular():
+				// A declared projection is validated after the full inventory.
+			case cardsOnlyReservedName(base) || forbiddenCardsOnlyComponent(base) || base == ".ce" || legacyEngineName(base) || boardstate.Classify(base) != boardstate.Unknown:
+				return fmt.Errorf("forbidden cards-only path %s", rel)
+			}
+		}
 		if entry.Type()&os.ModeSymlink != 0 {
 			result.Findings = append(result.Findings, Finding{Path: rel, Detail: "symlinks are not permitted below an opted-in task board"})
 			if entry.IsDir() {
@@ -112,7 +139,7 @@ func ScanRootWithProfile(r *os.Root, policy boardpolicy.Policy, profile receiptp
 			result.Findings = append(result.Findings, Finding{Path: rel, Detail: "special files are not permitted below an opted-in task board"})
 			return nil
 		}
-		if profile.Selected() {
+		if profile.Selected() || (profile.Base == "section-9" && profile.Amendment == "none") {
 			applies, issue, err := receiptpath.InBoardReceiptFinding(profile, rel)
 			if err != nil {
 				return err

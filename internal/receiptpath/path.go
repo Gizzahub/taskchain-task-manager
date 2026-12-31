@@ -33,7 +33,11 @@ func (p Profile) Selected() bool {
 // ReviewDir is the directory a new quality-review receipt must use.
 // Section 9 is board-relative. Section 10 is repository-relative.
 func ReviewDir(p Profile, id string) (string, error) {
-	if err := selectedID(p, id); err != nil {
+	if p.Amendment == "none" {
+		if _, err := cardid.Parse(id); err != nil {
+			return "", err
+		}
+	} else if err := selectedID(p, id); err != nil {
 		return "", err
 	}
 	switch p.Base {
@@ -231,7 +235,7 @@ func ClassifyAnchorOrphan(p Profile, scope, anchorID string, idKnown bool, enume
 // profile. applies is false when the path is not an in-board receipt path.
 // A well-formed section-9 card anchor returns applies true and an empty finding.
 func InBoardReceiptFinding(p Profile, tasksRel string) (bool, string, error) {
-	if !p.Selected() {
+	if !p.Selected() && !(p.Base == "section-9" && p.Amendment == "none") {
 		return false, "", errors.New("receipt profile is not selected")
 	}
 	if !validRelative(tasksRel) {

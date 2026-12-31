@@ -102,7 +102,11 @@ func inspectWorktrees(ctx context.Context, repo, board string, afterRead func() 
 }
 
 func (s scanner) commonDirectory(ctx context.Context) (string, fs.FileInfo, error) {
-	raw, err := s.run(ctx, "", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	return s.metadataDirectory(ctx, "--git-common-dir")
+}
+
+func (s scanner) metadataDirectory(ctx context.Context, flag string) (string, fs.FileInfo, error) {
+	raw, err := s.run(ctx, "", "rev-parse", "--path-format=absolute", flag)
 	if err != nil {
 		return "", nil, err
 	}

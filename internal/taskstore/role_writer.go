@@ -16,7 +16,9 @@ import (
 	"strings"
 
 	"github.com/Gizzahub/taskchain-task-manager/internal/boardfiles"
+	"github.com/Gizzahub/taskchain-task-manager/internal/githistory"
 	"github.com/Gizzahub/taskchain-task-manager/internal/outputvocab"
+	"github.com/Gizzahub/taskchain-task-manager/internal/taskruntime"
 )
 
 // The proc handle follows this process's executable inode, including after
@@ -51,15 +53,25 @@ func runningRoleArtifact() (string, error) {
 
 type roleWriter struct {
 	currentRole
-	root   *os.Root
-	shared *sharedSession
+	root     *os.Root
+	shared   *sharedSession
+	fresh    bool
+	receipts []func() error
 }
 
 func (w *roleWriter) verifyOwners() error {
 	if err := (ClaimRequest{}).checkMode(w.root); err != nil {
 		return err
 	}
-	return w.verify(w.root, w.shared)
+	if err := w.verify(w.root, w.shared); err != nil {
+		return err
+	}
+	for _, verify := range w.receipts {
+		if err := verify(); err != nil {
+			return err
+		}
+	}
+	return w.checkLease()
 }
 
 func (w *roleWriter) require(route string) error {
@@ -71,16 +83,65 @@ func (w *roleWriter) require(route string) error {
 	return fmt.Errorf("role writer unavailable: artifact refuses %s", route)
 }
 
+// The preflight only selects lock order. The locked read independently
+// verifies the entire owner set, route, image and activation generation.
+func withWriterLease(cards, owners *os.Root, loc githistory.BoardLocation, route string, use func(*taskruntime.BoardLease) error) error {
+	f, err := rolePubCapture(owners)
+	if err != nil {
+		return err
+	}
+	v, err := readCompletedRole(cards, f)
+	if err != nil {
+		return err
+	}
+	w := roleWriter{currentRole: v}
+	if err := w.require(route); err != nil {
+		return err
+	}
+	if !v.profile().Selected() {
+		return use(nil)
+	}
+	digest, err := runningRoleArtifact()
+	if err != nil || digest != v.role.Support.ArtifactSHA256 {
+		return errors.Join(err, errors.New("role writer unavailable: running artifact digest mismatch"))
+	}
+	return taskruntime.WithBoardLease(loc, bytesDigest(f.activation), use)
+}
+
+func (w *roleWriter) checkLease() error {
+	if w.profile().Selected() {
+		if w.shared == nil || w.shared.outer == nil {
+			return errors.New("role writer unavailable: runtime outer lease required")
+		}
+		return w.shared.outer.Check(*w.shared.location, bytesDigest(w.files.activation), w.fresh)
+	}
+	if w.shared != nil && w.shared.outer != nil {
+		return errors.New("role selection changed during admission")
+	}
+	return nil
+}
+
 // Only the six Store operations below enter this path. A completed adoption
 // already binds source, tree, profile and reviewed evidence to the exact image.
 // A fresh policy transaction still requires independent owner acceptance.
 func tryRoleWriter[T any](dir, route string, run func(*roleWriter) (T, error)) (result T, handled bool, err error) {
-	handled, err = withBoundOwners(dir, func(r *os.Root, shared *sharedSession) error {
+	handled, err = withBoundOwners(dir, route, func(r *os.Root, shared *sharedSession) error {
 		view, err := readBoundOwners(r, shared)
 		if err != nil {
 			return err
 		}
-		w := &roleWriter{view, r, shared}
+		w := &roleWriter{currentRole: view, root: r, shared: shared}
+		if err := w.checkLease(); err != nil {
+			return err
+		}
+		if (view.profile().Base == "section-10") != (shared.owners != r) {
+			return errors.New("role writer unavailable: profile requires out-of-board engine state")
+		}
+		if shared.owners != r {
+			if err := sameRoleDevice(shared.owners, r); err != nil {
+				return err
+			}
+		}
 		switch route {
 		case "store.claim", "store.release", "store.create", "store.reserve-ids":
 			for _, rec := range view.journal.Records {
@@ -136,16 +197,21 @@ func (w *roleWriter) publish(name string, raw []byte) error {
 		return err
 	}
 	initial := name == claimsFile && w.files.claims == nil
-	if err := publishOwnerFile(w.root, name, raw, initial, w.verifyOwners); err != nil {
+	if err := publishOwnerFile(w.shared.owners, name, raw, initial, w.verifyOwners); err != nil {
 		return fmt.Errorf("%s publication may have applied; inspect before retry: %w", name, err)
 	}
-	info, err := w.root.Lstat(name)
+	info, err := w.shared.owners.Lstat(name)
 	if err != nil {
 		return err
 	}
 	next.files.identity[name] = info
 	if err := next.verify(w.root, w.shared); err != nil {
 		return err
+	}
+	// A durable pending record is now the recovery authority. A subsequent
+	// receipt edit cannot turn the original request into fresh admission.
+	if name == transitionsFile {
+		w.receipts = nil
 	}
 	w.currentRole = next
 	return nil
@@ -155,26 +221,30 @@ func (w *roleWriter) admission() ([]Entry, claimsLedger, error) {
 	if err := w.checkStructure(); err != nil {
 		return nil, claimsLedger{}, err
 	}
-	return w.inventory("")
+	entries, ledger, err := w.inventory("")
+	if err == nil {
+		err = w.admitReceipts(entries)
+	}
+	return entries, ledger, err
 }
 
 func (w *roleWriter) checkStructure() error {
-	// An artifact cannot supply the missing runtime lease, relocate in-board
-	// owners or turn a parked zone into a receipt-guarded manual workflow.
-	// Release and recorded requests deliberately do not re-enter admission.
+	// New work must not compete with a live execution. A recorded
+	// recovery or release does not re-enter fresh admission.
+	w.fresh = true
 	profile := w.profile()
-	if profile.Selected() {
-		return errors.New("role writer unavailable: runtime outer lease required")
-	}
-	if profile.Base != "section-9" || profile.Amendment != "none" {
-		return errors.New("role writer unavailable: profile requires out-of-board engine state")
+	if err := w.checkLease(); err != nil {
+		return err
 	}
 	for _, zone := range w.policy.KnownDirs() {
 		if strings.EqualFold(zone, "manual") {
 			return errors.New("role writer unavailable: manual workflow requires receipt enforcement")
 		}
 	}
-	scan, err := boardfiles.ScanRootWithProfile(w.root, w.policy, profile)
+	if profile.Base == "section-10" && (w.shared == nil || w.shared.owners == w.root) {
+		return errors.New("section-10 requires external state")
+	}
+	scan, err := boardfiles.ScanRoleRoot(w.root, w.policy, profile)
 	if err != nil {
 		return err
 	}
@@ -262,6 +332,9 @@ func (w *roleWriter) create(req CreateRequest, step func(string) error) (entry E
 	if err != nil {
 		return entry, err
 	}
+	if err := w.admitCardReceipt(prepared.Raw, id); err != nil {
+		return entry, err
+	}
 	dest := prepared.Entry.Path
 	zone := filepath.Dir(dest)
 	if !containsPolicyDir(zone, w.policy) || (isWorkTask(id) && zone != w.policy.InitialZone()) || w.policy.HasFileRole(filepath.ToSlash(dest)) {
@@ -276,11 +349,11 @@ func (w *roleWriter) create(req CreateRequest, step func(string) error) (entry E
 	if err := w.verifyOwners(); err != nil {
 		return entry, err
 	}
-	name, err := stage(w.root, prepared.Raw)
+	name, err := stage(w.shared.owners, prepared.Raw)
 	if err != nil {
 		return entry, err
 	}
-	defer func() { err = errors.Join(err, w.root.Remove(name)) }()
+	defer func() { err = errors.Join(err, w.shared.owners.Remove(name)) }()
 	ledger.Reserved = append(ledger.Reserved, identityKey(id))
 	sort.Strings(ledger.Reserved)
 	if err := w.saveReservations(ledger.Reserved); err != nil {
@@ -302,7 +375,7 @@ func (w *roleWriter) create(req CreateRequest, step func(string) error) (entry E
 	if err := ensureTransitionDir(w.root, zone); err != nil {
 		return entry, err
 	}
-	if err := w.root.Link(name, dest); err != nil {
+	if err := publishCardLink(w.root, w, name, dest); err != nil {
 		return entry, err
 	}
 	if err := syncRelocationDirectory(w.root, zone); err != nil {
@@ -354,6 +427,9 @@ func (w *roleWriter) claim(req ClaimRequest, resume, release bool) (ClaimRecord,
 		}
 	}
 	if err := w.checkStructure(); err != nil {
+		return ClaimRecord{}, err
+	}
+	if err := w.admitReceipts(entries); err != nil {
 		return ClaimRecord{}, err
 	}
 	all := entries

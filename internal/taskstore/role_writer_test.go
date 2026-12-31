@@ -127,15 +127,24 @@ func TestRoleWriterCLI(t *testing.T) {
 	for _, profile := range []string{"section-9/none", "section-9/section-11", "section-10/none", "section-10/section-11"} {
 		t.Run(profile, func(t *testing.T) {
 			dir := writerFixture(t, digest, profile, "")
-			if profile != "section-9/none" {
-				reason := "runtime outer lease"
-				if profile == "section-10/none" {
-					reason = "out-of-board engine state"
-					if err := os.Mkdir(filepath.Join(dir, "todo", "evidence"), 0700); err != nil {
-						t.Fatal(err)
-					}
-				}
+			state := dir
+			if strings.HasPrefix(profile, "section-10/") {
 				before := boardBytes(t, dir)
+				if _, err := ReserveIDs(dir, []string{"TASK-7"}, false); err == nil || !reflect.DeepEqual(before, boardBytes(t, dir)) {
+					t.Fatal("in-board owner accepted")
+				}
+				state = installExternalFixture(t, dir)
+			}
+			if strings.HasSuffix(profile, "/section-11") {
+				runtimeDir := filepath.Join(filepath.Dir(dir), ".git", "ce", "task-runtime", "v1")
+				if err := os.MkdirAll(runtimeDir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(runtimeDir, "executions.json")
+				if err := os.WriteFile(path, []byte(`[{"task":"active"}]`), 0600); err != nil {
+					t.Fatal(err)
+				}
+				before, ownerBefore := boardBytes(t, dir), boardBytes(t, state)
 				for _, args := range [][]string{
 					{"import-ids", "--repo", filepath.Dir(dir), "--board", "tasks"},
 					{"reserve-ids", "--id", "TASK-8"},
@@ -146,11 +155,13 @@ func TestRoleWriterCLI(t *testing.T) {
 					cmd := exec.Command(exe, append(args, "--dir", dir, "--json")...)
 					cmd.Dir = filepath.Dir(dir)
 					out, err := cmd.CombinedOutput()
-					if err == nil || !strings.Contains(string(out), reason) || !reflect.DeepEqual(before, boardBytes(t, dir)) {
-						t.Fatalf("%s profile refusal: %v %s", args[0], err, out)
+					if err == nil || !strings.Contains(string(out), "active runtime execution") || !reflect.DeepEqual(before, boardBytes(t, dir)) || !reflect.DeepEqual(ownerBefore, boardBytes(t, state)) {
+						t.Fatalf("%s runtime refusal: %v %s", args[0], err, out)
 					}
 				}
-				return
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
 			}
 			run := func(input string, args ...string) {
 				t.Helper()
@@ -190,11 +201,12 @@ func TestRoleWriterCLI(t *testing.T) {
 			if entries, err := List(dir); err != nil || len(entries) != 2 {
 				t.Fatalf("reader: %v %v", entries, err)
 			}
+			ownerBefore := boardBytes(t, state)
 			before = boardBytes(t, dir)
 			if _, err := ReserveIDs(dir, []string{"TASK-33"}, false); err == nil || !strings.Contains(err.Error(), "artifact digest mismatch") {
 				t.Fatalf("another executable: %v", err)
 			}
-			if !reflect.DeepEqual(before, boardBytes(t, dir)) {
+			if !reflect.DeepEqual(before, boardBytes(t, dir)) || !reflect.DeepEqual(ownerBefore, boardBytes(t, state)) {
 				t.Fatal("wrong executable mutated owners")
 			}
 		})

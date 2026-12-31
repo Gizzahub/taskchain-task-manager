@@ -586,7 +586,7 @@ func validateRootLayoutForProfile(r *os.Root, policy boardpolicy.Policy, profile
 		if strings.HasPrefix(name, ".") || (!entry.IsDir() && cardpath.IsDocumentation(name)) || (entry.IsDir() && cardpath.IsExcludedDirectory(name)) {
 			continue
 		}
-		if entry.IsDir() && name == "receipts" && profile.Selected() && profile.Base == "section-9" {
+		if entry.IsDir() && name == "receipts" && profile.Base == "section-9" && (profile.Selected() || profile.Amendment == "none") {
 			continue
 		}
 		if entry.IsDir() {

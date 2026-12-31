@@ -82,7 +82,8 @@ func finishRecordedTransition(r *os.Root, j transitionJournal, rec transitionRec
 		if err := relocationParents(r, rec.Target, true); err != nil {
 			return TransitionResult{}, err
 		}
-		name, err := stageWith(r, rec.Patched, func(f *os.File, raw []byte) error {
+		staging := cardStageRoot(r, w)
+		name, err := stageWith(staging, rec.Patched, func(f *os.File, raw []byte) error {
 			n, err := f.Write(raw)
 			if err != nil {
 				return err
@@ -98,10 +99,10 @@ func finishRecordedTransition(r *os.Root, j transitionJournal, rec transitionRec
 		if err != nil {
 			return TransitionResult{}, err
 		}
-		if err := r.Link(name, rec.Target); err != nil {
-			return TransitionResult{}, errors.Join(err, r.Remove(name))
+		if err := publishCardLink(r, w, name, rec.Target); err != nil {
+			return TransitionResult{}, errors.Join(err, staging.Remove(name))
 		}
-		if err := r.Remove(name); err != nil {
+		if err := staging.Remove(name); err != nil {
 			return TransitionResult{}, err
 		}
 		if err := syncRelocationDirectory(r, filepath.Dir(rec.Target)); err != nil {

@@ -18,6 +18,7 @@ import (
 // A completed view is derived solely from the pinned files. The adoption
 // describes a past cutover, not a fresh expiry, HEAD or claims requirement.
 type currentRole struct {
+	external bool
 	policy   boardpolicy.Policy
 	selector rp.Selector
 	role     rp.Role
@@ -112,8 +113,14 @@ func verifyLocalReader(r *os.Root, shared *sharedSession) error {
 	if err != nil {
 		return err
 	}
-	if loc == nil || loc.Repository != shared.location.Repository || loc.Board != shared.location.Board || loc.CommonDirectory != shared.location.CommonDirectory || loc.NamespaceKey != shared.location.NamespaceKey {
+	if loc == nil || loc.Repository != shared.location.Repository || loc.Board != shared.location.Board || loc.GitDirectory != shared.location.GitDirectory || loc.CommonDirectory != shared.location.CommonDirectory || loc.NamespaceKey != shared.location.NamespaceKey {
 		return errors.New("role owner location changed")
+	}
+	if err := errors.Join(shared.namespaceLock.check(), shared.ownerLock.check()); err != nil {
+		return err
+	}
+	if err := verifyOwnerRoot(r, shared); err != nil {
+		return err
 	}
 	if err := shared.verifyBoardIdentity(r); err != nil {
 		return err
@@ -133,11 +140,16 @@ func readBoundOwners(r *os.Root, shared *sharedSession) (currentRole, error) {
 	if err := verifyLocalReader(r, shared); err != nil {
 		return currentRole{}, err
 	}
-	f, err := rolePubCapture(r)
+	f, err := rolePubCapture(shared.owners)
 	if err != nil {
 		return currentRole{}, err
 	}
-	return readCompletedRole(r, f)
+	v, err := readCompletedRole(r, f)
+	v.external = shared.owners != r
+	if err == nil && v.external && v.profile().Base != "section-10" {
+		return currentRole{}, errors.New("external owner requires section-10")
+	}
+	return v, err
 }
 
 func readLockedRole(r *os.Root, shared *sharedSession) (currentRole, error) {
@@ -157,7 +169,7 @@ func (v currentRole) verify(r *os.Root, shared *sharedSession) error {
 	if err := verifyLocalReader(r, shared); err != nil {
 		return err
 	}
-	after, err := rolePubCapture(r)
+	after, err := rolePubCapture(shared.owners)
 	if err != nil {
 		return err
 	}
@@ -181,8 +193,12 @@ func (v currentRole) profile() receiptpath.Profile {
 // possibly different ledger. Absent and present-but-empty stay distinct.
 func (v currentRole) entries(r *os.Root) ([]Entry, claimsLedger, error) {
 	profile := v.profile()
-	if profile.Selected() {
-		scan, err := boardfiles.ScanRootWithProfile(r, v.policy, profile)
+	if v.external || profile.Selected() || profile.Base == "section-9" {
+		scanRoot := boardfiles.ScanRootWithProfile
+		if v.external {
+			scanRoot = boardfiles.ScanRoleRoot
+		}
+		scan, err := scanRoot(r, v.policy, profile)
 		if err != nil {
 			return nil, claimsLedger{}, err
 		}
