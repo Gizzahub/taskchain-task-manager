@@ -13,7 +13,7 @@ import (
 const workHelp = `Usage: taskchain-task-manager task work <action>
   track-dva --card ID --request ID --profile PROFILE --head-ref REF --base-ref REF
             --owner OWNER --next ACTION [--replace OLD_REQUEST] [--mode blocking|non-blocking]
-  session [--json]    Read current attention items without saving or resuming
+  session [--json]    Read attention items from the current checkout (see session --help)
   refresh [--card ID]
   forget --card ID --request ID
 
@@ -27,10 +27,13 @@ a card or grants permission to resume. See docs/work-view.md.
 const workSessionHelp = `Usage: taskchain-task-manager task work session [--json]
 
 Show items that need attention. Use --json for details.
+This reads TASKS_DIR (default: tasks) in the current checkout.
+Confirm the project's board and revision before interpreting the summary.
+A tasks directory alone does not establish board adoption.
 An empty result means no items to show in this session. Open cards may still exist.
 
 Inspect tracker signals (no scan): taskchain-task-manager task discover --tracker unknown --json
-List open local cards:             taskchain-task-manager task board --work --json
+For a confirmed local board:       taskchain-task-manager task board --work --json
 `
 
 func taskWork(ctx context.Context, args []string, out io.Writer) error {

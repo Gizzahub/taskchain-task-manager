@@ -69,9 +69,12 @@ func TestWorkViewSessionHelp(t *testing.T) {
 		}
 		for _, want := range []string{
 			"task work session [--json]",
+			"TASKS_DIR (default: tasks) in the current checkout",
+			"Confirm the project's board and revision",
+			"A tasks directory alone does not establish board adoption",
 			"An empty result", "Open cards may still exist",
 			"task discover --tracker unknown --json",
-			"task board --work --json",
+			"For a confirmed local board:", "task board --work --json",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%s: missing %q in %q", flag, want, out)

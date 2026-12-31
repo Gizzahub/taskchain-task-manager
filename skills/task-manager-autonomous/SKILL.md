@@ -42,7 +42,9 @@ the missing host decision. Ordinary goal planning grants no queue authority.
 
 1. Read the [evaluation procedure](references/evaluation.md). Establish the
    goal, authority and remaining budget before any mutation. Use the existing
-   plan and live cards. For multiple boards respect the declared selectors
+   plan and live cards. Before using a session summary, match its checkout
+   and `TASKS_DIR` to the host's declared board and revision. If the host keeps
+   notes without a board, follow its workflow. For multiple boards respect the declared selectors
    and consistency limits of the [workspace skill](../task-manager-workspace/SKILL.md).
 2. Match existing runs by repository, task, target, owner and purpose. Keep
    the original provider, mode, budget and cursor. Stop if the recorded
