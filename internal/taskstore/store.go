@@ -394,6 +394,11 @@ func listLockedWithPolicy(r *os.Root, skip string, policy boardpolicy.Policy) ([
 	if err := validateOptionalIDs(r); err != nil {
 		return nil, err
 	}
+	return listLockedAfterIDValidation(r, skip, policy)
+}
+
+// Callers must validate the local reservation ledger under the same lock.
+func listLockedAfterIDValidation(r *os.Root, skip string, policy boardpolicy.Policy) ([]Entry, error) {
 	if err := validateRootLayoutWithPolicy(r, policy); err != nil {
 		return nil, err
 	}

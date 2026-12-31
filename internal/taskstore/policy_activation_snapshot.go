@@ -24,6 +24,12 @@ func policyActivationSnapshotForAdoption(r *os.Root, policy boardpolicy.Policy, 
 }
 
 func policyActivationSnapshotForBinding(r *os.Root, policy boardpolicy.Policy, journal transitionJournal, adoption *moduleIDAdoption, binding *archiveActivationBinding) (string, error) {
+	return policySnapshotWithLedger(r, policy, journal, adoption, binding, nil)
+}
+
+// A caller that already validated a versioned ledger may provide its local
+// reservation view. The snapshot still observes the mode of the pinned file.
+func policySnapshotWithLedger(r *os.Root, policy boardpolicy.Policy, journal transitionJournal, adoption *moduleIDAdoption, binding *archiveActivationBinding, local *idLedger) (string, error) {
 	if err := validateTransitionRecords(journal, policy); err != nil {
 		return "", err
 	}
@@ -42,16 +48,33 @@ func policyActivationSnapshotForBinding(r *os.Root, policy boardpolicy.Policy, j
 	} else if err := checkStorageGate(r, journal); err != nil {
 		return "", err
 	}
-	entries, err := listLockedWithPolicy(r, "", policy)
+	list := listLockedWithPolicy
+	if local != nil {
+		list = listLockedAfterIDValidation
+	}
+	entries, err := list(r, "", policy)
 	if err != nil {
 		return "", err
 	}
 	if err := validateGraph(entries); err != nil {
 		return "", err
 	}
-	ledger, idsMode, err := moduleSnapshotLedger(r, adoption)
-	if err != nil {
-		return "", err
+	var ledger idLedger
+	var idsMode fs.FileMode
+	if local == nil {
+		ledger, idsMode, err = moduleSnapshotLedger(r, adoption)
+		if err != nil {
+			return "", err
+		}
+	} else {
+		info, err := r.Lstat(idsFile)
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&^os.ModePerm != 0 {
+			return "", errors.New("unsafe ID ledger mode")
+		}
+		ledger, idsMode = *local, info.Mode()
 	}
 	claims, err := loadClaims(r, entries)
 	if err != nil {

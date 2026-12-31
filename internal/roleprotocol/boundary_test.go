@@ -14,9 +14,10 @@ import (
 
 const packagePath = "github.com/Gizzahub/taskchain-task-manager/internal/roleprotocol"
 
-// TestPackageIsInactive enforces that no command, writer, gate, reader or
-// runtime path reaches this package until §14.6/§14.7 are accepted: no Go
-// file outside the package, test files included, may import it.
+// Keep the codec and the unpublished Store implementation unreachable from
+// live paths. Only the named private files and their regression suite may
+// import the codec. Other Store files cannot reference the unit, even by
+// assigning a function value instead of calling it directly.
 func TestPackageIsInactive(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -44,11 +45,48 @@ func TestPackageIsInactive(t *testing.T) {
 		if !strings.HasSuffix(path, ".go") {
 			return nil
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		store := filepath.Dir(path) == filepath.Join(root, "internal", "taskstore")
+		mode := parser.ImportsOnly
+		if store {
+			mode = 0
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, mode)
 		if err != nil {
 			return err
 		}
 		scanned++
+		if store {
+			switch d.Name() {
+			case "role_publication_test.go":
+				return nil
+			case "role_publication.go", "role_publication_source.go", "role_publication_state.go":
+				for _, decl := range file.Decls {
+					switch x := decl.(type) {
+					case *ast.FuncDecl:
+						if !strings.HasPrefix(x.Name.Name, "rolePub") || x.Name.IsExported() {
+							t.Errorf("unexpected publication entry %s", x.Name)
+						}
+					case *ast.GenDecl:
+						if x.Tok == token.IMPORT {
+							continue
+						}
+						for _, spec := range x.Specs {
+							typ, ok := spec.(*ast.TypeSpec)
+							if !ok || !strings.HasPrefix(typ.Name.Name, "rolePub") {
+								t.Errorf("unexpected publication declaration in %s", path)
+							}
+						}
+					}
+				}
+				return nil
+			}
+			ast.Inspect(file, func(n ast.Node) bool {
+				if id, ok := n.(*ast.Ident); ok && strings.HasPrefix(id.Name, "rolePub") {
+					t.Errorf("%s references isolated publication code %s", path, id.Name)
+				}
+				return true
+			})
+		}
 		for _, spec := range file.Imports {
 			if imported, _ := strconv.Unquote(spec.Path.Value); imported == packagePath {
 				t.Errorf("%s imports %s; the role protocol must stay inactive", path, packagePath)
